@@ -32,7 +32,7 @@ object PhoneProfiles {
 
     /** The display settings a profile holds and copies into the settings, by their key in [Settings.PREFS_NAME]. */
     val KEYS: Set<String> = setOf(
-        "fullscreen-mode",            // full screen or the car's top bar (two-finger swipe)
+        "usb-fullscreen-mode",        // full screen or the car's top bar (two-finger swipe)
         Settings.KEY_DPI_PIXEL_DENSITY, // interface size
         "night-mode",
         "car-pulldown-over-aa",
@@ -193,34 +193,15 @@ object PhoneProfiles {
         sessionStarted(context, phone[0], phone[1], phone[2], phone[3])
     }
 
-    /**
-     * Whether MG4Link may call the phone at [address] or take its wireless handshake: its own
-     * settings, or the car's when it has none, must allow wireless Android Auto, and starting by
-     * itself unless [userAsked]. Always with the option off: the car's settings decide elsewhere.
-     */
-    fun allowsWireless(context: Context, address: String?, userAsked: Boolean): Boolean {
-        val settings = car(context)
-        if (!settings.getBoolean(Settings.KEY_PHONE_PROFILES, false)) return true
-        val id = address?.let { addressId(it) } ?: OTHERS
-        val profiles = profiles(context)
-        return wireless(profiles, settings, id) && (userAsked || autoStart(profiles, settings, id))
-    }
+    // Preserve the API for the shared phone-profile code, but never allow projection over Wi-Fi.
+    @Suppress("UNUSED_PARAMETER")
+    fun allowsWireless(context: Context, address: String?, userAsked: Boolean): Boolean = false
 
-    /** Whether a phone, with settings of its own or the car's, uses wireless Android Auto; false with the option off. */
-    fun anyWireless(context: Context): Boolean {
-        val settings = car(context)
-        if (!settings.getBoolean(Settings.KEY_PHONE_PROFILES, false)) return false
-        val profiles = profiles(context)
-        return (phones(context) + OTHERS).any { wireless(profiles, settings, it) }
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun anyWireless(context: Context): Boolean = false
 
-    /** Whether a phone, with settings of its own or the car's, connects wirelessly by itself; false with the option off. */
-    fun anyStartsWireless(context: Context): Boolean {
-        val settings = car(context)
-        if (!settings.getBoolean(Settings.KEY_PHONE_PROFILES, false)) return false
-        val profiles = profiles(context)
-        return (phones(context) + OTHERS).any { wireless(profiles, settings, it) && autoStart(profiles, settings, it) }
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun anyStartsWireless(context: Context): Boolean = false
 
     /** Whether Android Auto takes the screen for the session's phone: its own setting, else [carValue]. */
     fun opensScreen(context: Context, carValue: Boolean): Boolean {

@@ -6,7 +6,7 @@
     <color name="da_accent">#A6C8FF</color>
     <color name="da_text">#F1F5FC</color>
     <color name="da_muted">#A8B6CA</color>
-    <string name="da_brand">MG4Link</string>
+    <string name="da_brand">MG4Link USB</string>
     <string name="da_connect">Connect phone</string>
     <string name="da_open">Open Android Auto</string>
     <string name="da_connecting">Connecting to your phone…</string>

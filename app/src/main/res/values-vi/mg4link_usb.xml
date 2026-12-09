@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Kết nối qua USB</string>
+    <string name="usb_waiting_hint">Kết nối điện thoại bằng cáp USB hỗ trợ truyền dữ liệu.</string>
+    <string name="usb_no_ota">Bản USB này đã tắt cập nhật chính thức.</string>
+</resources>

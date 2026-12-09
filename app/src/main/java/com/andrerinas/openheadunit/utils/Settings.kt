@@ -221,7 +221,7 @@ class Settings(private val context: Context, private val store: SharedPreference
      * reaches the phone first (#64). Experimental, off by default.
      */
     var dongleBluetoothGuard: Boolean
-        get() = prefs.getBoolean("dongle-bt-guard", false)
+        get() = false
         set(value) { prefs.edit().putBoolean("dongle-bt-guard", value).apply() }
 
     /** Experimental: the track playing over Android Auto in the instrument cluster's media page (#76). */
@@ -462,20 +462,12 @@ class Settings(private val context: Context, private val store: SharedPreference
         get() = prefs.getInt("cached-surface-settings-hash", 0)
         set(value) { prefs.edit().putInt("cached-surface-settings-hash", value).apply() }
 
+    /** USB edition starts immersive, ignoring the earlier preference that kept the MG4 top bar.
+     * An explicit choice made with the fullscreen gesture in this edition is still remembered. */
     var fullscreenMode: FullscreenMode
-        get() {
-            // Migration logic
-            if (!prefs.contains("fullscreen-mode") && prefs.contains("start-in-fullscreen-mode")) {
-                val old = prefs.getBoolean("start-in-fullscreen-mode", true)
-                val migrated = if (old) FullscreenMode.IMMERSIVE else FullscreenMode.NONE
-                prefs.edit().putInt("fullscreen-mode", migrated.value).apply()
-                return migrated
-            }
-            // Default: hide the left (nav) bar only — keeps the top status strip on MG4.
-            val value = prefs.getInt("fullscreen-mode", FullscreenMode.NAV_ONLY.value)
-            return FullscreenMode.fromInt(value) ?: FullscreenMode.NAV_ONLY
-        }
-        set(value) { prefs.edit().putInt("fullscreen-mode", value.value).apply() }
+        get() = FullscreenMode.fromInt(prefs.getInt("usb-fullscreen-mode", FullscreenMode.IMMERSIVE.value))
+            ?: FullscreenMode.IMMERSIVE
+        set(value) { prefs.edit().putInt("usb-fullscreen-mode", value.value).apply() }
 
     @Deprecated("Use fullscreenMode instead")
 
@@ -685,41 +677,16 @@ class Settings(private val context: Context, private val store: SharedPreference
         get() = prefs.getBoolean("pending-renderer-confirm", false)
         set(value) { prefs.edit().putBoolean("pending-renderer-confirm", value).apply() }
 
-    /**
-     * The connection types the user actually uses (multi-select). Drives which settings are shown.
-     * Empty = nothing chosen yet, so everything is shown.
-     *
-     * v2 defaults to USB+WiFi (was WiFi-only via the old NATIVE_AA silent default).
-     */
+    /** USB is the only supported transport, even with preferences from the upstream app. */
     var connectionModes: Set<ConnectionMode>
-        get() {
-            prefs.getStringSet(KEY_CONNECTION_MODES, null)?.let { stored ->
-                return stored.mapNotNull { ConnectionMode.fromKey(it) }.toSet()
-            }
-            val legacy = prefs.getStringSet("connection-modes", null)
-                ?.mapNotNull { ConnectionMode.fromKey(it) }
-                ?.toSet()
-            // Old auto-default was WiFi-only (NATIVE_AA migrate); expand that to USB+WiFi.
-            // Keep Self / other multi-select choices the user actually made.
-            val result = when {
-                legacy == null -> setOf(ConnectionMode.USB, ConnectionMode.WIFI)
-                legacy == setOf(ConnectionMode.WIFI) || legacy == setOf(ConnectionMode.USB) ->
-                    setOf(ConnectionMode.USB, ConnectionMode.WIFI)
-                else -> legacy
-            }
-            connectionModes = result
-            return result
-        }
-        set(value) {
-            prefs.edit().putStringSet(KEY_CONNECTION_MODES, value.map { it.key }.toSet()).apply()
+        get() = setOf(ConnectionMode.USB)
+        set(@Suppress("UNUSED_PARAMETER") value) {
+            prefs.edit().putStringSet(KEY_CONNECTION_MODES, setOf(ConnectionMode.USB.key)).apply()
         }
 
-    /** Whether USB-related settings should be shown (empty selection shows everything). */
-    fun showsUsb(): Boolean = connectionModes.isEmpty() || ConnectionMode.USB in connectionModes
-    /** Whether WiFi/wireless settings should be shown (empty selection shows everything). */
-    fun showsWifi(): Boolean = connectionModes.isEmpty() || ConnectionMode.WIFI in connectionModes
-    /** The external-GPS choice only applies when a phone is connected; false only for Self-only. */
-    fun showsExternalGps(): Boolean = showsUsb() || showsWifi()
+    fun showsUsb(): Boolean = true
+    fun showsWifi(): Boolean = false
+    fun showsExternalGps(): Boolean = true
 
     var lastConnectionType: String
         get() = prefs.getString("last-connection-type", "")!!
@@ -1056,9 +1023,8 @@ class Settings(private val context: Context, private val store: SharedPreference
          * Whether MG4Link starts with the car: the car's own Start with the car, or, with settings
          * for each phone (#90), a phone of its own that connects wirelessly by itself.
          */
-        fun startsWithCar(context: Context): Boolean =
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_START_ON_BOOT, true) ||
-                PhoneProfiles.anyStartsWireless(context)
+        // USB attach (including a cable present at boot) is handled separately.
+        fun startsWithCar(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = false
 
         /**
          * Syncs the auto-start-on-boot value to device-protected storage.

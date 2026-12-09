@@ -26,7 +26,7 @@ def main():
     if digests != [CERTIFICATE]:
         raise SystemExit("Unexpected APK signing certificate")
     badging = subprocess.check_output([str(aapt), "dump", "badging", args.apk], encoding="utf-8")
-    code, name = read_version(BUILD.read_text(encoding="utf-8-sig"))
+    code, name = read_version(BUILD.read_text(encoding="utf-8-sig"), allow_usb=True)
     expected = f"package: name='{PACKAGE}' versionCode='{code}' versionName='{name}' "
     if not badging.startswith(expected) or re.search(r"^application-debuggable", badging, re.M):
         raise SystemExit("Expected the non-debuggable car package and source version")

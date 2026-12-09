@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Підключити через USB</string>
+    <string name="usb_waiting_hint">Підключіть телефон кабелем USB із підтримкою передавання даних.</string>
+    <string name="usb_no_ota">Офіційні оновлення в цій USB-версії вимкнено.</string>
+</resources>

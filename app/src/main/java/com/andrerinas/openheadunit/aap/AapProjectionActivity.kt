@@ -1100,8 +1100,13 @@ open class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks,
         // Use activity-local override if present, otherwise use stored settings
         val mode = activityFullscreenOverride ?: settings.fullscreenMode
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT && mode != Settings.FullscreenMode.NONE) {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        // Apply the window flag as well as the immersive decor flags on Android 9. Scope it
+        // to the projection window so the car UI is unchanged after returning to the launcher.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            val hideStatus = mode == Settings.FullscreenMode.IMMERSIVE ||
+                mode == Settings.FullscreenMode.IMMERSIVE_WITH_NOTCH || mode == Settings.FullscreenMode.STATUS_ONLY
+            val fullscreenFlag = android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN
+            if (hideStatus) window.addFlags(fullscreenFlag) else window.clearFlags(fullscreenFlag)
         }
 
         SystemUI.apply(window, container, mode) {

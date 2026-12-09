@@ -1,24 +1,17 @@
 package com.andrerinas.openheadunit.main
 
-import android.Manifest
-import android.bluetooth.BluetoothDevice
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.res.ColorStateList
-import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.fragment.findNavController
 import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.BuildConfig
 import com.andrerinas.openheadunit.R
@@ -26,44 +19,20 @@ import com.andrerinas.openheadunit.aap.AapProjectionActivity
 import com.andrerinas.openheadunit.aap.AapService
 import com.andrerinas.openheadunit.connection.CommManager
 import com.andrerinas.openheadunit.ota.OtaController
-import com.andrerinas.openheadunit.utils.AppLog
-import com.andrerinas.openheadunit.utils.BluetoothHelper
-import com.andrerinas.openheadunit.utils.PhoneProfiles
 import com.andrerinas.openheadunit.utils.Settings
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 
-/** The car's standby screen. Wireless pairing is the primary path; USB remains a fallback. */
+/** Standby screen for Android Auto over a data USB cable. */
 class HomeFragment : Fragment() {
     private val app get() = App.provide(requireContext())
-    private var activeDialog: androidx.appcompat.app.AlertDialog? = null
-    private var ota: OtaController? = null
-    private val bluetoothPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) connectWireless()
-        else showBluetoothHelp(R.string.bt_permission_denied)
-    }
-
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View =
         inflater.inflate(R.layout.da_home, container, false)
 
     override fun onViewCreated(view: View, state: Bundle?) {
         view.findViewById<TextView>(R.id.home_version).text =
             BuildConfig.VERSION_NAME.removeSuffix("-debug").removeSuffix("-phone")
-        FirmwareCompat.warning(requireContext(), com.evsuite.hardware.FirmwareInfo.getDetectedString())?.let { text ->
-            view.findViewById<TextView>(R.id.home_firmware_warning).apply {
-                this.text = text
-                visibility = View.VISIBLE
-            }
-        }
         view.findViewById<View>(R.id.home_main_button).setOnClickListener {
-            if (app.commManager.isConnected) openProjection()
-            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
-            } else connectWireless()
+            if (app.commManager.isConnected) openProjection() else connectUsb()
         }
         view.findViewById<View>(R.id.home_settings).setOnClickListener {
             startActivity(DaSettingsActivity.intent(requireContext()))
@@ -71,11 +40,7 @@ class HomeFragment : Fragment() {
         view.findViewById<View>(R.id.home_trip).setOnClickListener {
             TripDialogs.toggle(requireActivity()) { showTripTile() }
         }
-        val updateHint = view.findViewById<TextView>(R.id.home_update_hint)
-        ota = OtaController(requireActivity()).also { controller ->
-            controller.setStateListener { status -> updateHint.text = updateText(requireContext(), status) }
-        }
-        view.findViewById<View>(R.id.home_update).setOnClickListener { ota?.checkOrDownload() }
+        view.findViewById<View>(R.id.home_update).visibility = View.GONE
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 app.commManager.connectionState.collect { state ->
@@ -88,9 +53,9 @@ class HomeFragment : Fragment() {
                         else -> getString(R.string.dhome_connecting)
                     }
                     view.findViewById<TextView>(R.id.home_state_hint).setText(
-                        if (connected) R.string.dhome_connected_hint else R.string.dhome_waiting_hint)
+                        if (connected) R.string.dhome_connected_hint else R.string.usb_waiting_hint)
                     view.findViewById<TextView>(R.id.home_main_label).setText(
-                        if (app.commManager.isConnected) R.string.da_open else R.string.da_connect)
+                        if (app.commManager.isConnected) R.string.da_open else R.string.usb_connect)
                     showTripTile()
                 }
             }
@@ -115,143 +80,17 @@ class HomeFragment : Fragment() {
         })
     }
 
-    /**
-     * Prefer the phone already linked over Bluetooth — no picker. Only ask when several phones
-     * are connected at once and none is the remembered auto-start device.
-     */
-    private fun connectWireless() {
-        val adapter = BluetoothHelper.getBluetoothAdapter(requireContext())
-        try {
-            if (adapter == null || !adapter.isEnabled) {
-                showBluetoothHelp(R.string.da_bluetooth_off)
-                return
-            }
-            val bonded = adapter.bondedDevices.orEmpty()
-            if (bonded.isEmpty()) {
-                showBluetoothHelp(R.string.da_no_paired)
-                return
-            }
-            if (BluetoothHelper.anyConnectedDeviceState(requireContext()) == false) {
-                // No phone linked over Bluetooth: wake the remembered one, the driver's first
-                // choice, as the watchdog does. The poke opens the Bluetooth link itself. Only
-                // a car with no remembered phone still needs to be paired by hand.
-                val remembered = app.settings.autoStartBluetoothDeviceMacs.filter { wirelessAllowed(it) }
-                    .firstNotNullOfOrNull { mac -> bonded.firstOrNull { it.address == mac } }
-                if (remembered != null) {
-                    AppLog.i("Connect: no phone linked over Bluetooth - waking ${remembered.address}")
-                    startNativeAa(remembered)
-                } else if (app.settings.autoStartBluetoothDeviceMacs.any { mac -> bonded.any { it.address == mac } }) {
-                    // Remembered and paired, but set to USB only (#90).
-                    Toast.makeText(requireContext(), R.string.dhome_phones_usb_only, Toast.LENGTH_LONG).show()
-                } else {
-                    showBluetoothHelp(R.string.da_no_connected_bluetooth)
-                }
-                return
-            }
-
-            // Not the phones whose own settings say USB only (#90).
-            val connected = BluetoothHelper.connectedBondedDevices(requireContext()).filter { wirelessAllowed(it.address) }
-            val preferredMacs = app.settings.autoStartBluetoothDeviceMacs.filter { wirelessAllowed(it) }
-            // In the driver's order of priority.
-            val preferredConnected = preferredMacs.mapNotNull { mac -> connected.firstOrNull { it.address == mac } }
-
-            val target = when {
-                preferredConnected.size == 1 -> preferredConnected[0]
-                preferredConnected.isEmpty() && connected.size == 1 -> connected[0]
-                preferredConnected.size > 1 -> preferredConnected[0]
-                connected.size > 1 -> null
-                // Per-device isConnected unavailable: fall back to a single preferred bonded MAC.
-                preferredMacs.size == 1 -> bonded.firstOrNull { it.address == preferredMacs.first() }
-                else -> null
-            }
-
-            if (target != null) {
-                startNativeAa(target)
-                return
-            }
-
-            // Ambiguous: only offer currently connected phones when we can see them.
-            val choices = if (connected.isNotEmpty()) connected
-                else bonded.filter { wirelessAllowed(it.address) }.sortedBy { it.name ?: it.address }
-            if (choices.isEmpty()) {
-                Toast.makeText(requireContext(), R.string.dhome_phones_usb_only, Toast.LENGTH_LONG).show()
-                return
-            }
-            activeDialog?.dismiss()
-            activeDialog = MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
-                .setTitle(R.string.da_connect)
-                .setItems(choices.map { it.name ?: getString(R.string.da_device) }.toTypedArray()) { _, index ->
-                    startNativeAa(choices[index])
-                }
-                .setNeutralButton(R.string.da_pair) { _, _ -> openBluetoothSettings() }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
-        } catch (_: SecurityException) {
-            showBluetoothHelp(R.string.bt_permission_denied)
-        }
-    }
-    /** Whether the phone at [address] may go wireless when the driver asks: not one set to USB only (#90). */
-    private fun wirelessAllowed(address: String): Boolean =
-        PhoneProfiles.allowsWireless(requireContext(), address, userAsked = true)
-
-    private fun startNativeAa(device: BluetoothDevice) {
-        val address = device.address
-        // Remember this phone so the next Bluetooth ACL_CONNECTED auto-starts without a tap.
-        val macs = app.settings.autoStartBluetoothDeviceMacs
-        if (address !in macs) {
-            val name = try {
-                device.name
-            } catch (_: SecurityException) {
-                showBluetoothHelp(R.string.bt_permission_denied)
-                return
-            }
-            val updated = macs + address
-            app.settings.autoStartBluetoothDeviceMacs = updated
-            app.settings.autoStartBluetoothDeviceName = name ?: "Unknown Device"
-            Settings.syncAutoStartBtMacsToDeviceStorage(requireContext(), updated)
-        }
-        (activity as? MainActivity)?.beginAutoConnect(
-            "native wireless $address", MainActivity.ConnectionUiMode.PILL)
+    private fun connectUsb() {
+        Toast.makeText(requireContext(), R.string.usb_waiting_hint, Toast.LENGTH_SHORT).show()
         ContextCompat.startForegroundService(requireContext(), Intent(requireContext(), AapService::class.java).apply {
-            action = AapService.ACTION_NATIVE_AA_POKE
-            putExtra(AapService.EXTRA_MAC, address)
+            action = AapService.ACTION_CHECK_USB
         })
-    }
-
-    private fun showBluetoothHelp(message: Int) {
-        activeDialog?.dismiss()
-        activeDialog = MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
-            .setTitle(R.string.da_pair).setMessage(message)
-            .setPositiveButton(R.string.da_system_settings) { _, _ -> openBluetoothSettings() }
-            .setNegativeButton(R.string.cancel, null).show()
-    }
-
-    private fun openBluetoothSettings() {
-        try { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
-        catch (_: android.content.ActivityNotFoundException) {
-            startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-        }
     }
 
     override fun onResume() {
         super.onResume()
-        // MG4Dash's Android Auto button: connect as the Connect phone button would.
-        if ((activity as? MainActivity)?.takeDashConnect() == true && !app.commManager.isConnected) connectWireless()
+        if ((activity as? MainActivity)?.takeDashConnect() == true && !app.commManager.isConnected) connectUsb()
         showTripTile()
-        // Also after Settings, where the beta option may have changed.
-        ota?.checkOnStartup()
-    }
-
-    override fun onPause() {
-        activeDialog?.dismiss()
-        activeDialog = null
-        super.onPause()
-    }
-
-    override fun onDestroyView() {
-        ota?.stop()
-        ota = null
-        super.onDestroyView()
     }
 }
 

@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Connecter par USB</string>
+    <string name="usb_waiting_hint">Branchez le téléphone avec un câble USB de données.</string>
+    <string name="usb_no_ota">Les mises à jour officielles sont désactivées dans cette version USB.</string>
+</resources>

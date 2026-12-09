@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Verbinden via USB</string>
+    <string name="usb_waiting_hint">Sluit de telefoon aan met een USB-datakabel.</string>
+    <string name="usb_no_ota">Officiële updates zijn uitgeschakeld in deze USB-versie.</string>
+</resources>

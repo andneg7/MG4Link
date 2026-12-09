@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Connect USB</string>
+    <string name="usb_waiting_hint">Plug the phone in with a data-capable USB cable.</string>
+    <string name="usb_no_ota">Upstream updates are disabled in this USB build.</string>
+</resources>

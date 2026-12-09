@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="da_brand">MG4Link</string>
+    <string name="da_brand">MG4Link USB</string>
     <string name="da_connect">توصيل الهاتف</string>
     <string name="da_open">فتح Android Auto</string>
     <string name="da_connecting">جارٍ الاتصال بهاتفك…</string>

@@ -24,10 +24,7 @@ object FirmwareCompat {
      * Whether wireless Android Auto can work on this car: not on the firmwares above, nor with an
      * external Bluetooth module.
      */
-    fun wirelessPossible(context: Context): Boolean {
-        if (!wirelessWorks(com.evsuite.hardware.FirmwareInfo.getDetectedString())) return false
-        return com.andrerinas.openheadunit.utils.BluetoothHelper.externalBtEvidence == null
-    }
+    fun wirelessPossible(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = false
 
     /** The warning for [firmware] (ro.build.mt2712.version), or null when it is not a known bad one. */
     fun warning(context: Context, firmware: String): String? {

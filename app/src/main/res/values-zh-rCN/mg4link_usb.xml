@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">通过 USB 连接</string>
+    <string name="usb_waiting_hint">请使用支持数据传输的 USB 线连接手机。</string>
+    <string name="usb_no_ota">此 USB 版本已关闭官方更新。</string>
+</resources>

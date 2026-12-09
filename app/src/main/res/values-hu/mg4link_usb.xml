@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Csatlakozás USB-n</string>
+    <string name="usb_waiting_hint">Csatlakoztasd a telefont USB-adatkábellel.</string>
+    <string name="usb_no_ota">A hivatalos frissítések ebben az USB-verzióban le vannak tiltva.</string>
+</resources>

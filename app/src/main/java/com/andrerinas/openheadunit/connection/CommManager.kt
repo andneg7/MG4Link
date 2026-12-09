@@ -290,52 +290,11 @@ class CommManager(
         }
     }
 
-    /**
-     * Wraps an already-connected [Socket] (e.g. accepted by `WirelessServer`) in a
-     * [SocketAccessoryConnection] and advances to [ConnectionState.Connected].
-     *
-     * The socket must already be connected; this overload skips the TCP handshake and only
-     * sets up the AAP framing layer.
-     */
+    /** Reject legacy TCP transports in the USB build. */
     suspend fun connect(socket: Socket) = withContext(Dispatchers.IO) {
-        com.andrerinas.openheadunit.aap.UsbVideoFallback.sessionStarting(null)
-        // Another caller already started the connection — do nothing.
-        if (_connectionState.value is ConnectionState.Connecting) {
-            // [BUG_FIX] But close what we are refusing. A socket handed to connect() has no
-            // other owner: WirelessServer's
-            // accept loop closes the sockets it refuses itself, so returning without closing
-            // leaves the peer holding a session nobody will ever read from. This guard is the
-            // only one of the three that did not, and it is the reachable one — isConnected
-            // deliberately excludes Connecting, and WirelessServer checks it from a detached
-            // coroutine, so two connections arriving together both get past it.
-            //
-            // The cost is worst on the head unit server path, where the server binds to one
-            // connection for the life of its process and an abandoned one leaves it deaf until
-            // the user restarts it by hand.
-            AppLog.i("CommManager: Connect already in progress; closing the handed-over socket")
-            try { socket.close() } catch (e: Exception) {}
-            return@withContext
-        }
-
-        lastAttemptedEndpoint = socket.inetAddress?.hostAddress?.let { "$it:${socket.port}" }
-
-        _disconnectJob?.join()
-
-        try {
-            _connectionState.emit(ConnectionState.Connecting)
-            _connection?.disconnect()
-            _connection = SocketAccessoryConnection(socket, context)
-
-            if (_connection?.connect() ?: false) {
-                settings.saveLastConnection(type = Settings.CONNECTION_TYPE_WIFI, ip = socket.inetAddress?.hostAddress ?: "")
-                _connectionState.emit(ConnectionState.Connected)
-            } else {
-                _connectionState.emit(ConnectionState.Disconnected())
-            }
-        } catch (e: Exception) {
-            _connectionState.emit(ConnectionState.Error("Connection failed: ${e.message}"))
-            disconnect(sendByeBye = false, isUserExit = false)
-        }
+        // Close any legacy wireless transport without affecting the active USB session.
+        runCatching { socket.close() }
+        Unit
     }
 
     // -----------------------------------------------------------------------------------------

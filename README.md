@@ -1,5 +1,7 @@
 # MG4Link
 
+> **USB-only variant:** This branch contains MG4Link USB 2.3.1-usb.2 (2256). For changes, build instructions and adapter notes, see [MG4Link USB](docs/BUILD-USB.md). It is not part of the upstream OTA channel.
+
 **Wireless Android Auto for the MG4's screen**, built for the car. It replaces the car's own
 Android Auto, connects by itself when you get in, and gives Google Maps your MG4's battery so Maps
 can plan your charging stops.

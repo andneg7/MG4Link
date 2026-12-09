@@ -55,7 +55,14 @@ class PhoneProfilesTest {
         session(wife) { it.fullscreenMode = Settings.FullscreenMode.IMMERSIVE }
         session(husband)
         assertEquals(Settings.FullscreenMode.IMMERSIVE, settings.fullscreenMode)
-        assertTrue(PhoneProfiles.allowsWireless(context, wife.address, userAsked = false))
+        assertFalse(PhoneProfiles.allowsWireless(context, wife.address, userAsked = false))
+    }
+
+    @Test fun `USB fullscreen starts immersive even when the previous build kept the car bar`() {
+        car.edit().putInt("fullscreen-mode", Settings.FullscreenMode.NAV_ONLY.value).commit()
+        assertEquals(Settings.FullscreenMode.IMMERSIVE, settings.fullscreenMode)
+        settings.fullscreenMode = Settings.FullscreenMode.NAV_ONLY
+        assertEquals(Settings.FullscreenMode.NAV_ONLY, Settings(context).fullscreenMode)
     }
 
     @Test fun `each phone gets back its own display settings`() {
@@ -69,7 +76,8 @@ class PhoneProfilesTest {
         }
         // A new phone starts from the other phones' settings, the ones from when the option was turned on.
         session(husband) {
-            assertEquals(Settings.FullscreenMode.NAV_ONLY, it.fullscreenMode)
+            assertEquals(Settings.FullscreenMode.IMMERSIVE, it.fullscreenMode)
+            it.fullscreenMode = Settings.FullscreenMode.NAV_ONLY
             it.dpiPixelDensity = 200
             it.mapTarget = Settings.MAP_TARGET_CLUSTER
         }
@@ -81,6 +89,7 @@ class PhoneProfilesTest {
         assertEquals(Settings.Resolution._1280x720.id, settings.resolutionId)
         PhoneProfiles.sessionEnded(context)
         start(husband)
+        assertEquals(Settings.FullscreenMode.NAV_ONLY, settings.fullscreenMode)
         assertEquals(200, settings.dpiPixelDensity)
         assertEquals(Settings.MAP_TARGET_CLUSTER, settings.mapTarget)
         assertEquals(Settings.Resolution._1920x1080.id, settings.resolutionId)
@@ -159,42 +168,24 @@ class PhoneProfilesTest {
         assertEquals(wifeId, PhoneProfiles.activeId)
     }
 
-    @Test fun `each phone connects wirelessly and by itself or not, by its own settings`() {
+    @Test fun `upstream wireless preferences cannot re-enable it for any phone`() {
+        val legacyModes = setOf(Settings.ConnectionMode.WIFI.key)
+        // Write pre-upgrade values directly: the USB-only setter cannot produce this state.
+        car.edit().putStringSet(Settings.KEY_CONNECTION_MODES, legacyModes)
+            .putBoolean("auto-start-on-boot", true).commit()
         settings.phoneProfiles = true
         session(wife)
         session(husband)
-        PhoneProfiles.settingsOf(context, wifeId).connectionModes = setOf(Settings.ConnectionMode.USB)
-        PhoneProfiles.settingsOf(context, husbandId).autoStartOnBoot = false
-        // The car's own settings did not change.
-        assertTrue(settings.connectionModes.contains(Settings.ConnectionMode.WIFI))
-        assertTrue(settings.autoStartOnBoot)
-        assertFalse(PhoneProfiles.allowsWireless(context, wife.address, userAsked = true))
-        assertFalse(PhoneProfiles.allowsWireless(context, husband.address, userAsked = false))
-        assertTrue(PhoneProfiles.allowsWireless(context, husband.address, userAsked = true))
-        // A phone without settings of its own follows the car's.
-        assertTrue(PhoneProfiles.allowsWireless(context, "AA:BB:CC:00:00:03", userAsked = false))
-        settings.autoStartOnBoot = false
-        assertFalse(PhoneProfiles.allowsWireless(context, "AA:BB:CC:00:00:03", userAsked = false))
-    }
+        profiles.edit().putStringSet("$wifeId/${Settings.KEY_CONNECTION_MODES}", legacyModes).commit()
 
-    @Test fun `wireless and starting with the car are on as long as one phone wants them`() {
-        settings.connectionModes = setOf(Settings.ConnectionMode.USB)
-        settings.autoStartOnBoot = false
+        assertEquals(setOf(Settings.ConnectionMode.USB), settings.connectionModes)
+        assertEquals(setOf(Settings.ConnectionMode.USB), PhoneProfiles.settingsOf(context, wifeId).connectionModes)
+        for (mac in listOf(wife.address, husband.address, null)) {
+            assertFalse(PhoneProfiles.allowsWireless(context, mac, userAsked = true))
+            assertFalse(PhoneProfiles.allowsWireless(context, mac, userAsked = false))
+        }
         assertFalse(PhoneProfiles.anyWireless(context))
-        assertFalse(Settings.startsWithCar(context))
-        settings.phoneProfiles = true
-        session(wife)
-        assertFalse(PhoneProfiles.anyWireless(context))
-        val wifeSettings = PhoneProfiles.settingsOf(context, wifeId)
-        wifeSettings.connectionModes = setOf(Settings.ConnectionMode.USB, Settings.ConnectionMode.WIFI)
-        assertTrue(PhoneProfiles.anyWireless(context))
         assertFalse(PhoneProfiles.anyStartsWireless(context))
-        wifeSettings.autoStartOnBoot = true
-        assertTrue(PhoneProfiles.anyStartsWireless(context))
-        assertTrue(Settings.startsWithCar(context))
-        // Off, only the car's settings count again.
-        settings.phoneProfiles = false
-        assertFalse(PhoneProfiles.anyWireless(context))
         assertFalse(Settings.startsWithCar(context))
     }
 

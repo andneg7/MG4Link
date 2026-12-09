@@ -239,13 +239,8 @@ class AapService : Service(), UsbReceiver.Listener {
     private var wirelessInitialized = false
     private var activeWirelessEnabled: Boolean? = null
 
-    /**
-     * Wireless as set for the car, or with settings for each phone for one of them (#90); never on a
-     * car known not to run it (#26): no listener for a phone to wait on.
-     */
-    private fun wirelessEnabled(): Boolean =
-        (App.provide(this).settings.connectionModes.contains(Settings.ConnectionMode.WIFI) || PhoneProfiles.anyWireless(this)) &&
-            com.andrerinas.openheadunit.main.FirmwareCompat.wirelessPossible(this)
+    // This fork only supports the wired Android Auto transport.
+    private fun wirelessEnabled(): Boolean = false
 
     private fun wirelessSettingChanged(): Boolean = activeWirelessEnabled != wirelessEnabled()
 
@@ -859,22 +854,12 @@ class AapService : Service(), UsbReceiver.Listener {
         syncLogBackendState()
         com.andrerinas.openheadunit.utils.AllgoPackage.removeOldPackage(this)
 
-        nativeAaHandshakeManager = NativeAaHandshakeManager(this, serviceScope)
-        softApCredentialsProvider = SoftApCredentialsProvider(this, serviceScope, App.provide(this).settings).also { provider ->
-            provider.setCredentialsListener { ssid, psk, ip, bssid -> onNativeCredentials(ssid, psk, ip, bssid) }
-            provider.setInvalidatedListener { nativeAaHandshakeManager?.invalidateCredentials() }
-        }
-
-        initWifiMode()
-        startPhoneReconnectWatchdog()
+        AppLog.i("AapService: MG4Link USB — wireless transport unavailable")
         // ABRP live data: sends nothing until the user turns it on and enters a token.
         com.andrerinas.openheadunit.vehicle.AbrpUploader.start(this)
         checkAlreadyConnectedUsb()
         if (SystemClock.elapsedRealtime() < PRESENT_USB_BOOT_WINDOW_MS) {
             takeOverPresentUsbPhone("boot")
-            // No phone by then: the car's Wi-Fi client is on, whoever left it off. A USB session has
-            // switched it on itself (UsbWifiClient).
-            scheduleStationRestore(evenIfNotPaused = true)
         }
     }
 
@@ -1039,8 +1024,6 @@ class AapService : Service(), UsbReceiver.Listener {
      */
     private fun onConnected() {
         joinFailures = 0
-        if (!commManager.isWirelessSession) usbTakesTheRadio()
-        else if (settings.keepCarWifi) watchSharedClient()
         isSwitchingToAccessory.set(false)
         updateNotification()
         acquireWifiLock()
@@ -1428,6 +1411,7 @@ class AapService : Service(), UsbReceiver.Listener {
 
     /** The car's Wi-Fi client comes back unless a session or a linked phone still needs the radio. */
     private fun scheduleStationRestore(evenIfNotPaused: Boolean = false) {
+        if (!wirelessEnabled()) return
         stationRestoreJob?.cancel()
         stationRestoreJob = serviceScope.launch(Dispatchers.IO) {
             delay(settings.stationRestoreDelaySeconds * 1000L)
@@ -1599,7 +1583,7 @@ class AapService : Service(), UsbReceiver.Listener {
                 }
             }
 
-            if (state.isUserExit) {
+            if (state.isUserExit && wirelessEnabled()) {
                 // The car hotspot route.
                 // Closing the socket does not make the phone leave the network — it stays
                 // associated and Android Auto retries its wireless setup until it throttles itself
@@ -1811,6 +1795,7 @@ class AapService : Service(), UsbReceiver.Listener {
     /** Brings up wireless Android Auto over the car's hotspot, unless it is off in the settings. */
     /** Bluetooth auto-start, once the Wi-Fi radio is free: poke the phone or arm the handshake. */
     private fun startNativeAaForPhone(mac: String?) {
+        if (!wirelessEnabled()) return
         if (!wirelessWanted()) {
             AppLog.i("AapService: phone linked, but Start with the car is No - not waking it")
             return
@@ -1862,6 +1847,7 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     private fun initWifiMode(force: Boolean = false) {
+        if (!wirelessEnabled()) return
         if (!force && wirelessInitialized && !wirelessSettingChanged()) {
             AppLog.d("AapService: wireless Android Auto is already initialized.")
             return
@@ -2024,7 +2010,7 @@ class AapService : Service(), UsbReceiver.Listener {
         // left to serve it.
         softApCredentialsProvider?.stop()
 
-        if (App.provide(this).settings.autoEnableHotspot) {
+        if (wirelessEnabled() && App.provide(this).settings.autoEnableHotspot) {
             AppLog.i("AapService: Auto-disabling hotspot...")
             HotspotManager.setHotspotEnabled(this, false)
         }
@@ -2126,79 +2112,14 @@ class AapService : Service(), UsbReceiver.Listener {
         }
 
         when (intent?.action) {
-            ACTION_START_WIRELESS        -> initWifiMode()
-            ACTION_START_WIRELESS_SCAN   -> {
-                // [FIX] Reset exit flags on manual scan start
-                wifiHandedBackOnExit = false
+            ACTION_START_WIRELESS, ACTION_START_WIRELESS_SCAN, ACTION_STOP_WIRELESS,
+            ACTION_BT_AUTO_START, ACTION_BT_PHONE_LEFT -> Unit
+            ACTION_NATIVE_AA_POKE -> {
+                // Older launcher integrations still issue this action. It can only retry USB.
+                com.andrerinas.openheadunit.connection.UsbBounceGuard.reset()
                 userExitedAA = false
                 userExitCooldownUntil = 0L
-                initWifiMode(force = true)
-            }
-            ACTION_STOP_WIRELESS         -> stopWirelessServer()
-            ACTION_NATIVE_AA_POKE        -> {
-                // Connect touched: a USB device left alone after falling back gets its chance again (#91).
-                com.andrerinas.openheadunit.connection.UsbBounceGuard.reset()
-                val mac = intent?.getStringExtra(EXTRA_MAC)
-                val usbPhone = if (mac != null && !commManager.isBusy) pluggedUsbPhone() else null
-                if (mac != null && usbPhone != null && reconnectOverUsb(usbPhone, "Connect phone", mac)) {
-                    // The phone is on the cable: USB first, without the wait meant for wireless.
-                    userAskedThisRun = true
-                    wifiHandedBackOnExit = false
-                } else if (mac != null && !PhoneProfiles.allowsWireless(this, mac, userAsked = true)) {
-                    AppLog.i("AapService: Connect phone asked, but this phone's own settings say USB only (#90)")
-                } else if (mac != null) {
-                    val waited = !wirelessWanted()
-                    userAskedThisRun = true
-                    if (waited || !wirelessInitialized) initWifiMode(force = true)
-                    AppLog.i("AapService: Received manual Native-AA poke request for $mac")
-                    // The user asks for Android Auto again: the hotspot may come back.
-                    wifiHandedBackOnExit = false
-                    scheduleNativeAaPoke(mac, reason = "manual poke")
-                }
-            }
-            ACTION_BT_AUTO_START          -> {
-                // AutoStartReceiver fires this on ACL_CONNECTED from a trusted device. If the
-                // service process was already alive (e.g. survived a prior disconnect/exit in
-                // this same session), onCreate()'s initWifiMode() never re-runs, so a Native AA
-                // mode that was stopped after a user exit (nativeAaHandshakeManager.stop() at
-                // disconnect) would otherwise stay dead forever despite the phone reconnecting.
-                // Only force a re-init when it's actually stopped — on a genuine cold start,
-                // onCreate() already armed everything moments ago and re-running would tear
-                // down and recreate the P2P group (new random SSID/passphrase) right as it's
-                // being delivered to the phone.
-                // A successful handoff closes the AA listeners, so isActive() is false for the
-                // whole life of a working session — without the connection check below, any
-                // later ACL_CONNECTED (the phone's own Bluetooth profiles reconnecting, or one
-                // of our pokes) would tear down a session that is projecting fine.
-                // Several remembered phones linked at once: the driver's first choice goes wireless.
-                val mac = preferredLinkedPhone() ?: intent?.getStringExtra(EXTRA_MAC)
-                val sessionUp = commManager.isConnected ||
-                    commManager.connectionState.value is CommManager.ConnectionState.Connecting
-                if (sessionUp) {
-                    AppLog.d("AapService: Bluetooth auto-start ignored — session already up.")
-                } else if (wifiHandedBackOnExit) {
-                    AppLog.i("AapService: Bluetooth auto-start ignored — the user ended Android Auto; it comes back when they ask for it.")
-                } else if (!wirelessEnabled()) {
-                    AppLog.d("AapService: Bluetooth auto-start ignored — wireless Android Auto is off.")
-                } else {
-                    // Trusted Bluetooth phone just linked — go straight to Native AA; do not wait
-                    // for the user to pick the phone on the home screen.
-                    lastPhoneBtConnectMs = SystemClock.elapsedRealtime()
-                    // The phone is here: free the single Wi-Fi radio from the car's own Wi-Fi
-                    // client before it joins the access point, which restarts off its channel.
-                    serviceScope.launch {
-                        withContext(Dispatchers.IO) {
-                            HotspotManager.ensure5GhzBeforeSession(this@AapService, pauseStation = true)
-                        }
-                        startNativeAaForPhone(mac)
-                    }
-                }
-            }
-            ACTION_BT_PHONE_LEFT -> {
-                // Next time the phone links, it is a new trip: Android Auto starts by itself again.
-                wifiHandedBackOnExit = false
-                scheduleStationRestore()
-                if (!commManager.isConnected) releaseAccessPoint("phone left")
+                checkAlreadyConnectedUsb(force = true)
             }
             ACTION_DISCONNECT            -> {
                 AppLog.i("Disconnect action received.")
@@ -2817,6 +2738,7 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     private fun startWirelessServer(bindHost: String? = wirelessBindHost) {
+        if (!wirelessEnabled()) return
         val desiredHost = WirelessServerBindPolicy.bindHostForAdvertisedIp(bindHost)
         wirelessBindHost = desiredHost
         val existing = wirelessServer
@@ -3654,6 +3576,7 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     private fun scheduleNativeAaPoke(mac: String, reason: String) {
+        if (!wirelessEnabled()) return
         nativeAaPokeJob?.cancel()
         nativeAaPokeJob = serviceScope.launch {
             awaitUserExitCooldown(reason)
@@ -3664,6 +3587,7 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     private fun scheduleNativeAaArm(reason: String) {
+        if (!wirelessEnabled()) return
         nativeAaPokeJob?.cancel()
         nativeAaPokeJob = serviceScope.launch {
             awaitUserExitCooldown(reason)

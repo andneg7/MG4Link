@@ -19,7 +19,6 @@ import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.BuildConfig
 import com.andrerinas.openheadunit.R
 import com.andrerinas.openheadunit.app.BaseActivity
-import com.andrerinas.openheadunit.ota.OtaController
 import com.andrerinas.openheadunit.utils.AllgoPackage
 import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.BluetoothHelper
@@ -45,8 +44,6 @@ class DaSettingsActivity : BaseActivity() {
     private lateinit var tabBox: LinearLayout
     private lateinit var list: LinearLayout
     private var selectedTab = 0
-    private var ota: OtaController? = null
-    private var otaStatus: OtaController.Status? = null
 
     private enum class Tab(val label: Int, val icon: Int) {
         CONNECTION(R.string.dset_tab_connection, R.drawable.ic_wifi),
@@ -80,19 +77,12 @@ class DaSettingsActivity : BaseActivity() {
         }
         findViewById<View>(R.id.settings_advanced).setOnClickListener { advancedSwitch.toggle() }
         selectedTab = savedInstanceState?.getInt(KEY_TAB) ?: intent.getIntExtra(EXTRA_TAB, lastTab)
-        ota = OtaController(this).also { controller ->
-            controller.setStateListener { status ->
-                otaStatus = status
-                if (Tab.values()[selectedTab] == Tab.ABOUT) showTab(selectedTab)
-            }
-        }
         showTab(selectedTab)
     }
 
     override fun onResume() {
         super.onResume()
         SystemUI.applyWindow(window, Settings.FullscreenMode.IMMERSIVE)
-        ota?.checkOnStartup()
         // Back from Aptoide: the Google voice row shows whether it is now installed.
         if (refreshOnReturn) {
             refreshOnReturn = false
@@ -107,8 +97,6 @@ class DaSettingsActivity : BaseActivity() {
 
     override fun onDestroy() {
         list.removeCallbacks(batteryRecheck)
-        ota?.stop()
-        ota = null
         super.onDestroy()
     }
 
@@ -172,115 +160,23 @@ class DaSettingsActivity : BaseActivity() {
     // --- Tabs ---------------------------------------------------------------------------------
 
     private fun connectionTab() {
-        val advanced = settings.showAdvancedSettings
-        // With settings for each phone (#90), the Connection section is the chosen phone's own.
         val phone = editedSettings()
-        // Off for good on the firmwares known not to run it, and with an external Bluetooth module (#26).
-        val wirelessPossible = FirmwareCompat.wirelessPossible(this)
-        val wireless = wirelessPossible && phone.connectionModes.contains(Settings.ConnectionMode.WIFI)
-        // The car's own wireless settings serve whichever phone goes wireless.
-        val anyWireless = wirelessPossible &&
-            (settings.connectionModes.contains(Settings.ConnectionMode.WIFI) || PhoneProfiles.anyWireless(this))
         if (settings.phoneProfiles) phonePicker(R.string.dset_settings_of_connection_summary)
         section(R.string.dset_section_connection)
-        if (wirelessPossible) {
-            row(R.string.dset_wireless, R.string.dset_wireless_summary, yesNo(wireless) { on ->
-                val modes = phone.connectionModes.toMutableSet()
-                if (on) modes.add(Settings.ConnectionMode.WIFI) else modes.remove(Settings.ConnectionMode.WIFI)
-                modes.add(Settings.ConnectionMode.USB)
-                phone.connectionModes = modes
-                // Whether MG4Link starts with the car follows it (Settings.startsWithCar).
-                Settings.syncAutoStartOnBootToDeviceStorage(this, Settings.startsWithCar(this))
-                // The wireless-only rows come and go with it.
-                showTab(selectedTab)
-            })
-        }
-        if (wireless) {
-            // One choice for both: No starts nothing until MG4Link is opened, In the background connects
-            // without taking the screen, Yes connects and takes it. A USB session takes it too, unless
-            // In the background: No is meant for wireless, a cable plugged in asks for Android Auto.
-            val startLabels = listOf(R.string.dset_no, R.string.dset_open_background, R.string.dset_yes).map { getString(it) }
-            val start = when {
-                !phone.autoStartOnBoot -> 0
-                phone.openProjectionOnConnect -> 2
-                else -> 1
-            }
-            row(R.string.dset_start_with_car, R.string.dset_start_with_car_summary, choices(startLabels, start) {
-                phone.autoStartOnBoot = it > 0
-                phone.openProjectionOnConnect = it != 1
-            })
-        } else {
-            // USB only: the phone connects once plugged in, whether it takes the screen is all there is to choose.
-            row(R.string.dset_take_screen, R.string.dset_take_screen_summary, yesNo(phone.openProjectionOnConnect) {
-                phone.openProjectionOnConnect = it
-            })
-        }
-        section(R.string.dset_section_phones)
-        // Which paired phone goes wireless when several are there: nothing to choose with USB only.
-        if (anyWireless) row(R.string.dset_phones, R.string.dset_phones_summary, value(phonesLabel()) { pickPhone() })
-        // MG4Link calls the phone over Bluetooth to start a wireless session (AapService's
-        // reconnect watchdog skips it without wireless), and waits for the car's Bluetooth links in
-        // the wireless handshake only (NativeAaHandshakeManager).
-        if (anyWireless && advanced) {
-            val firstCalls = listOf(0, 5, 15, 30)
-            row(R.string.dset_first_call_delay, R.string.dset_first_call_delay_summary,
-                choices(firstCalls.map { "$it s" }, firstCalls.indexOf(settings.firstPhoneCallDelaySeconds).takeIf { it >= 0 } ?: 2) {
-                    settings.firstPhoneCallDelaySeconds = firstCalls[it]
-                })
-            row(R.string.dset_wait_bt_links, R.string.dset_wait_bt_links_summary,
-                yesNo(settings.waitForBluetoothLinks) { settings.waitForBluetoothLinks = it })
-        }
-        // Two drivers, two phones: each keeps its own settings (#90).
+        row(R.string.dset_take_screen, R.string.dset_take_screen_summary, yesNo(phone.openProjectionOnConnect) {
+            phone.openProjectionOnConnect = it
+        })
         row(R.string.dset_phone_profiles, R.string.dset_phone_profiles_summary, yesNo(settings.phoneProfiles) {
             settings.phoneProfiles = it
             editedPhone = null
             showTab(selectedTab)
         })
         section(R.string.dset_section_car_wifi)
-        // Internet for the car over its Wi-Fi client while a USB session runs (UsbWifiClient).
         row(R.string.dset_usb_wifi, R.string.dset_usb_wifi_summary, yesNo(settings.usbWifiClient) {
             settings.usbWifiClient = it
         })
-        // The car's Wi-Fi client and access point only change for wireless sessions.
-        if (anyWireless && advanced) {
-            // Experimental: turning it on first explains what it does in each case and what it costs.
-            row(R.string.dset_keep_car_wifi, R.string.dset_keep_car_wifi_summary, yesNo(settings.keepCarWifi) { on ->
-                if (!on) {
-                    settings.keepCarWifi = false
-                    return@yesNo
-                }
-                keepCarWifiDialog().setOnDismissListener { showTab(selectedTab) }
-            })
-            val delays = listOf(10, 30, 60, 120, 300)
-            val delay = delays.indexOf(settings.stationRestoreDelaySeconds).takeIf { it >= 0 } ?: 2
-            row(R.string.dset_station_delay, R.string.dset_station_delay_summary,
-                choices(listOf("10 s", "30 s", "1 min", "2 min", "5 min"), delay) {
-                    settings.stationRestoreDelaySeconds = delays[it]
-                })
-            wifiChannelRow()
-        }
-        // A wireless adapter (dongle) plugs into USB: its option stays with USB only. Experimental.
-        if (advanced) {
-            section(R.string.dset_section_dongle)
-            row(R.string.dset_dongle_bt_guard, R.string.dset_dongle_bt_guard_summary,
-                yesNo(settings.dongleBluetoothGuard) {
-                    settings.dongleBluetoothGuard = it
-                    com.andrerinas.openheadunit.utils.DongleBluetoothGuard.onSettingChanged(this, it)
-                    showTab(selectedTab)
-                })
-            // An option's own settings show only while it is on.
-            if (settings.dongleBluetoothGuard) {
-                val dongleWaits = listOf(60, 120, 180, 300)
-                row(R.string.dset_dongle_wait, R.string.dset_dongle_wait_summary,
-                    choices(listOf("1 min", "2 min", "3 min", "5 min"),
-                        dongleWaits.indexOf(settings.dongleWaitSeconds).takeIf { it >= 0 } ?: 2) {
-                        settings.dongleWaitSeconds = dongleWaits[it]
-                    })
-            }
-        }
     }
 
-    /** In Auto, the channel in use is shown greyed after the row's title. */
     private fun wifiChannelRow() {
         val channels = listOf(0) + com.andrerinas.openheadunit.utils.WifiChannelPicker.CHANNELS
         val title = getString(R.string.dset_wifi_channel)
@@ -666,21 +562,9 @@ class DaSettingsActivity : BaseActivity() {
     private fun aboutTab() {
         val advanced = settings.showAdvancedSettings
         val version = BuildConfig.VERSION_NAME.removeSuffix("-debug").removeSuffix("-phone")
-        val status = otaStatus
-        val available = status?.state == OtaController.State.AVAILABLE
-        val summary = when (status?.state) {
-            OtaController.State.CHECKING -> getString(R.string.da_update_hint_checking)
-            OtaController.State.AVAILABLE -> getString(R.string.da_update_install, status.latestVersion)
-            OtaController.State.UP_TO_DATE -> getString(R.string.dset_up_to_date)
-            OtaController.State.FAILED -> getString(R.string.dset_update_failed)
-            else -> ""
-        }
         section(R.string.dset_section_app)
-        rowText(getString(R.string.dset_version, getString(R.string.da_brand), version), summary,
-            button(getString(if (available) R.string.dset_install else R.string.da_update)) { ota?.checkOrDownload() })
-        row(R.string.dset_betas, R.string.dset_betas_summary, yesNo(ota?.isAllowBeta == true) {
-            ota?.setAllowBeta(it)
-        })
+        rowText(getString(R.string.dset_version, getString(R.string.da_brand), version),
+            getString(R.string.usb_no_ota), value("—", null))
         section(R.string.dset_section_help)
         row(R.string.tuto_settings_title, R.string.tuto_settings_summary,
             button(getString(R.string.tuto_settings_button)) { startActivity(DaTutorialActivity.intent(this)) })

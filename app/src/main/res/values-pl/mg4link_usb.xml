@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Połącz przez USB</string>
+    <string name="usb_waiting_hint">Podłącz telefon kablem USB do przesyłania danych.</string>
+    <string name="usb_no_ota">Oficjalne aktualizacje są wyłączone w tej wersji USB.</string>
+</resources>

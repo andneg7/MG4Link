@@ -1,0 +1,38 @@
+from pathlib import Path
+import xml.etree.ElementTree as ET
+root=Path(__file__).resolve().parents[1]
+src=root/'app/src/main/java/com/andrerinas/openheadunit'
+def read(p): return (src/p).read_text(encoding='utf-8')
+ns='{http://schemas.android.com/apk/res/android}'
+manifest=ET.parse(root/'app/src/main/AndroidManifest.xml').getroot()
+app=manifest.find('application')
+names={e.get(ns+'name') for e in app if e.tag in {'activity','activity-alias','service','receiver'}}
+assert '.app.AutoStartReceiver' not in names
+assert not any('android.bluetooth.device.action.ACL_' in (e.get(ns+'name') or '') for e in app.iter('action'))
+assert {'com.allgo.app.androidauto.ProjectionActivity','com.allgo.app.androidauto.AndroidAutoMainService','.app.UsbAttachedActivity','.aap.ProjectionTileService','.aap.SideMarginReceiver'} <= names
+service=read('aap/AapService.kt')
+assert 'fun wirelessEnabled(): Boolean = false' in service
+assert 'nativeAaHandshakeManager = NativeAaHandshakeManager(' not in service
+assert 'softApCredentialsProvider = SoftApCredentialsProvider(' not in service
+assert 'ACTION_BT_AUTO_START, ACTION_BT_PHONE_LEFT -> Unit' in service
+assert 'checkAlreadyConnectedUsb(force = true)' in service
+comm=read('connection/CommManager.kt')
+assert 'connect(device: UsbDevice)' in comm
+sock=comm.split('fun connect(socket: Socket)',1)[1].split('// Transport lifecycle',1)[0]
+assert 'socket.close()' in sock and 'SocketAccessoryConnection(' not in sock
+settings=read('utils/Settings.kt')
+assert 'get() = setOf(ConnectionMode.USB)' in settings
+assert 'fun showsUsb(): Boolean = true' in settings
+assert 'fun showsWifi(): Boolean = false' in settings
+for n in ('HomeFragment.kt','DaSettingsActivity.kt'):
+ ui=read('main/'+n)
+ assert 'checkOnStartup()' not in ui and 'checkOrDownload()' not in ui
+assert 'ACTION_CHECK_USB' in read('main/HomeFragment.kt')
+mode=settings.split("var fullscreenMode: FullscreenMode",1)[1].split("@Deprecated",1)[0]
+assert '"usb-fullscreen-mode", FullscreenMode.IMMERSIVE.value' in mode
+assert 'NAV_ONLY' not in mode and '"fullscreen-mode"' not in mode
+projection=read("aap/AapProjectionActivity.kt")
+method=projection.split("private fun setFullscreen()",1)[1].split("SystemUI.apply(window, container, mode)",1)[0]
+assert "FLAG_FULLSCREEN" in method and "window.addFlags(fullscreenFlag)" in method
+assert "window.clearFlags(fullscreenFlag)" in method
+print('USB-only source checks passed: manifest, USB/TCP entry points, Atlas components, preferences and OTA UI')

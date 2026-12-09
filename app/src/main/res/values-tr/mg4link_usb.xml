@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">USB ile bağlan</string>
+    <string name="usb_waiting_hint">Telefonu veri aktarımını destekleyen bir USB kablosuyla bağla.</string>
+    <string name="usb_no_ota">Bu USB sürümünde resmî güncellemeler kapalıdır.</string>
+</resources>

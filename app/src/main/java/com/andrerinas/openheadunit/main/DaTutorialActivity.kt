@@ -26,7 +26,7 @@ class DaTutorialActivity : BaseActivity() {
     )
 
     private val steps = listOf(
-        Step(R.string.tuto_welcome_title, R.string.tuto_welcome_text, icon = R.drawable.ic_android_auto),
+        Step(R.string.tuto_welcome_title, R.string.usb_waiting_hint, icon = R.drawable.ic_android_auto),
         Step(R.string.tuto_menu_title, R.string.tuto_menu_text, GestureDemoView.Gesture.MENU),
         Step(R.string.tuto_fullscreen_title, R.string.tuto_fullscreen_text, GestureDemoView.Gesture.FULLSCREEN),
         Step(R.string.tuto_side_home_title, R.string.tuto_side_home_text, GestureDemoView.Gesture.SIDE_HOME),

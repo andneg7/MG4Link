@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">USBで接続</string>
+    <string name="usb_waiting_hint">データ通信対応のUSBケーブルでスマートフォンを接続してください。</string>
+    <string name="usb_no_ota">このUSB版では公式アップデートは無効です。</string>
+</resources>

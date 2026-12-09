@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">اتصل عبر USB</string>
+    <string name="usb_waiting_hint">وصّل الهاتف بكابل USB يدعم نقل البيانات.</string>
+    <string name="usb_no_ota">التحديثات الرسمية معطّلة في إصدار USB هذا.</string>
+</resources>

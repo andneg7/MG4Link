@@ -15,6 +15,7 @@ BUILD = Path("app/build.gradle.kts")
 README = Path("README.md")
 STABLE_LINE = re.compile(r"(Latest stable version: \*\*)([^*]+)(\*\*)")
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-beta([1-9]\d*))?")
+USB_LOCAL_VERSION = re.compile(r"\d+\.\d+\.\d+-usb\.[1-9]\d*")
 CODE_LINE = re.compile(r"^(\s*versionCode\s*=\s*)(\d+)\s*$", re.M)
 NAME_LINE = re.compile(r'^(\s*versionName\s*=\s*)"([^"]+)"\s*$', re.M)
 
@@ -27,12 +28,13 @@ def version_order(name):
     return int(major), int(minor), int(patch), beta is None, int(beta or 0)
 
 
-def read_version(source):
+def read_version(source, *, allow_usb=False):
     codes, names = CODE_LINE.findall(source), NAME_LINE.findall(source)
     if len(codes) != 1 or len(names) != 1:
         raise SystemExit("Expected exactly one versionCode and versionName")
     code, name = int(codes[0][1]), names[0][1]
-    version_order(name)
+    if not (allow_usb and USB_LOCAL_VERSION.fullmatch(name)):
+        version_order(name)
     if not 0 < code <= 2_100_000_000:
         raise SystemExit(f"Invalid Android versionCode: {code}")
     return code, name

@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Conectează prin USB</string>
+    <string name="usb_waiting_hint">Conectează telefonul cu un cablu USB de date.</string>
+    <string name="usb_no_ota">Actualizările oficiale sunt dezactivate în această versiune USB.</string>
+</resources>

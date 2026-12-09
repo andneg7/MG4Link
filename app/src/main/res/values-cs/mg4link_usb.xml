@@ -1,0 +1,5 @@
+<resources>
+    <string name="usb_connect">Připojit přes USB</string>
+    <string name="usb_waiting_hint">Připojte telefon datovým kabelem USB.</string>
+    <string name="usb_no_ota">Oficiální aktualizace jsou v této verzi USB vypnuté.</string>
+</resources>
