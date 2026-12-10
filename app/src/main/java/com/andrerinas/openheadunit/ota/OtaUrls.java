@@ -14,7 +14,7 @@ import java.util.Set;
  */
 final class OtaUrls {
 
-    static final String REPO = "Skittle6938/MG4Link";
+    static final String REPO = "andneg7/MG4Link";
     static final String RELEASES_API = "https://api.github.com/repos/" + REPO + "/releases?per_page=20";
 
     private static final String ASSET_PATH_PREFIX = "/" + REPO + "/releases/download/";
@@ -26,6 +26,24 @@ final class OtaUrls {
             "objects.githubusercontent.com",
             "release-assets.githubusercontent.com"
     ));
+
+    private static final String USB_VERSION = "[0-9]+\\.[0-9]+\\.[0-9]+-usb\\.[1-9][0-9]*";
+
+    static boolean isUsbVersion(String name) {
+        return name != null && name.matches(USB_VERSION);
+    }
+
+    static boolean isUsbTag(String tag) {
+        return tag != null && tag.startsWith("v") && isUsbVersion(tag.substring(1));
+    }
+
+    static String usbApkName(String version) {
+        return "MG4Link_" + version + ".apk";
+    }
+
+    static String usbAssetUrl(String tag, String filename) {
+        return "https://github.com" + ASSET_PATH_PREFIX + tag + "/" + filename;
+    }
 
     private OtaUrls() {
     }
@@ -44,10 +62,12 @@ final class OtaUrls {
         if (!isAllowedHop(url)) return false;
         if (RELEASES_API.equals(url.toString())) return true;
         String path = url.getPath();
-        return "github.com".equalsIgnoreCase(url.getHost())
-                && path != null
-                && path.startsWith(ASSET_PATH_PREFIX)
-                && !path.contains("..")
-                && !path.contains("%");
+        if (!"github.com".equalsIgnoreCase(url.getHost())
+                || url.getQuery() != null || url.getRef() != null
+                || path == null || !path.startsWith(ASSET_PATH_PREFIX)) return false;
+        String[] parts = path.substring(ASSET_PATH_PREFIX.length()).split("/", -1);
+        if (parts.length != 2 || !isUsbTag(parts[0])) return false;
+        String expected = usbApkName(parts[0].substring(1));
+        return expected.equals(parts[1]) || (expected + ".sha256").equals(parts[1]);
     }
 }

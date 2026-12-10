@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.BuildConfig
 import com.andrerinas.openheadunit.R
+import com.andrerinas.openheadunit.ota.OtaController
 import com.andrerinas.openheadunit.app.BaseActivity
 import com.andrerinas.openheadunit.utils.AllgoPackage
 import com.andrerinas.openheadunit.utils.AppLog
@@ -44,6 +45,8 @@ class DaSettingsActivity : BaseActivity() {
     private lateinit var tabBox: LinearLayout
     private lateinit var list: LinearLayout
     private var selectedTab = 0
+    private var ota: OtaController? = null
+    private var otaStatus: OtaController.Status? = null
 
     private enum class Tab(val label: Int, val icon: Int) {
         CONNECTION(R.string.dset_tab_connection, R.drawable.ic_wifi),
@@ -77,6 +80,12 @@ class DaSettingsActivity : BaseActivity() {
         }
         findViewById<View>(R.id.settings_advanced).setOnClickListener { advancedSwitch.toggle() }
         selectedTab = savedInstanceState?.getInt(KEY_TAB) ?: intent.getIntExtra(EXTRA_TAB, lastTab)
+        ota = OtaController(this).also { controller ->
+            controller.setStateListener { status ->
+                otaStatus = status
+                if (Tab.values()[selectedTab] == Tab.ABOUT) showTab(selectedTab)
+            }
+        }
         showTab(selectedTab)
     }
 
@@ -97,6 +106,8 @@ class DaSettingsActivity : BaseActivity() {
 
     override fun onDestroy() {
         list.removeCallbacks(batteryRecheck)
+        ota?.stop()
+        ota = null
         super.onDestroy()
     }
 
@@ -238,7 +249,7 @@ class DaSettingsActivity : BaseActivity() {
         }
         // The extra map (#77) and, when on, where it shows and how. It shows on the cluster (not the
         // Standard's, SWI69) or in MG4 Dash's tile (ProjectionTileService); with neither, nothing to set.
-        val tile = mg4DashInstalled()
+        val tile = mapTileHostInstalled()
         val cluster = phone.mapTarget == Settings.MAP_TARGET_CLUSTER
         val targetPossible = if (cluster) clusterPicture else tile
         if (clusterPicture || tile) {
@@ -563,8 +574,17 @@ class DaSettingsActivity : BaseActivity() {
         val advanced = settings.showAdvancedSettings
         val version = BuildConfig.VERSION_NAME.removeSuffix("-debug").removeSuffix("-phone")
         section(R.string.dset_section_app)
-        rowText(getString(R.string.dset_version, getString(R.string.da_brand), version),
-            getString(R.string.usb_no_ota), value("—", null))
+        val status = otaStatus
+        val available = status?.state == OtaController.State.AVAILABLE
+        val summary = when (status?.state) {
+            OtaController.State.CHECKING -> getString(R.string.da_update_hint_checking)
+            OtaController.State.AVAILABLE -> getString(R.string.da_update_install, status.latestVersion)
+            OtaController.State.UP_TO_DATE -> getString(R.string.dset_up_to_date)
+            OtaController.State.FAILED -> getString(R.string.dset_update_failed)
+            else -> ""
+        }
+        rowText(getString(R.string.dset_version, getString(R.string.da_brand), version), summary,
+            button(getString(if (available) R.string.dset_install else R.string.da_update)) { ota?.checkOrDownload() })
         section(R.string.dset_section_help)
         row(R.string.tuto_settings_title, R.string.tuto_settings_summary,
             button(getString(R.string.tuto_settings_button)) { startActivity(DaTutorialActivity.intent(this)) })
@@ -606,9 +626,14 @@ class DaSettingsActivity : BaseActivity() {
 
     // --- Actions ------------------------------------------------------------------------------
 
-    private fun mg4DashInstalled(): Boolean = try {
-        packageManager.getApplicationInfo(MG4DASH, 0).enabled
-    } catch (_: Exception) { false }
+    private fun mapTileHostInstalled(): Boolean =
+        MAP_TILE_HOSTS.any { host ->
+            try {
+                packageManager.getApplicationInfo(host, 0).enabled
+            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                false
+            }
+        }
 
 
     private fun batteryWaiting(battery: com.andrerinas.openheadunit.vehicle.BatteryCapacityResolver.Resolved): Boolean =
@@ -1211,7 +1236,7 @@ class DaSettingsActivity : BaseActivity() {
         private const val EXPORT_PREFIX = "MG4Link-"
         private const val KEEP_EXPORTS = 3
         private const val BATTERY_RECHECK_MS = 3_000L
-        private const val MG4DASH = "app.mg4dash"
+        private val MAP_TILE_HOSTS = listOf("app.mg4dash", "com.mg4.launcher")
 
         /**
          * Set when a setting that the phone only reads at connection time changed during a session;

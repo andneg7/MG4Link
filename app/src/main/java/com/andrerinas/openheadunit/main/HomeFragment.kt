@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 /** Standby screen for Android Auto over a data USB cable. */
 class HomeFragment : Fragment() {
     private val app get() = App.provide(requireContext())
+    private var ota: OtaController? = null
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View =
         inflater.inflate(R.layout.da_home, container, false)
 
@@ -40,7 +41,11 @@ class HomeFragment : Fragment() {
         view.findViewById<View>(R.id.home_trip).setOnClickListener {
             TripDialogs.toggle(requireActivity()) { showTripTile() }
         }
-        view.findViewById<View>(R.id.home_update).visibility = View.GONE
+        val updateHint = view.findViewById<TextView>(R.id.home_update_hint)
+        ota = OtaController(requireActivity()).also { controller ->
+            controller.setStateListener { status -> updateHint.text = updateText(requireContext(), status) }
+        }
+        view.findViewById<View>(R.id.home_update).setOnClickListener { ota?.checkOrDownload() }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 app.commManager.connectionState.collect { state ->
@@ -91,6 +96,13 @@ class HomeFragment : Fragment() {
         super.onResume()
         if ((activity as? MainActivity)?.takeDashConnect() == true && !app.commManager.isConnected) connectUsb()
         showTripTile()
+        ota?.checkOnStartup()
+    }
+
+    override fun onDestroyView() {
+        ota?.stop()
+        ota = null
+        super.onDestroyView()
     }
 }
 

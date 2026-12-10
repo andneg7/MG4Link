@@ -26,7 +26,14 @@ assert 'fun showsUsb(): Boolean = true' in settings
 assert 'fun showsWifi(): Boolean = false' in settings
 for n in ('HomeFragment.kt','DaSettingsActivity.kt'):
  ui=read('main/'+n)
- assert 'checkOnStartup()' not in ui and 'checkOrDownload()' not in ui
+ assert 'checkOrDownload()' in ui
+ds=read('main/DaSettingsActivity.kt')
+assert 'val tile = mapTileHostInstalled()' in ds
+assert 'listOf("app.mg4dash", "com.mg4.launcher")' in ds
+assert {'app.mg4dash','com.mg4.launcher'} <= {p.get(ns+'name') for p in manifest.find('queries').findall('package')}
+assert 'REPO = "andneg7/MG4Link"' in read('ota/OtaUrls.java')
+assert 'OtaUrls.isUsbTag(candidate.optString("tag_name"))' in read('ota/OtaReleaseFetcher.java')
+assert '!OtaUrls.isUsbVersion(info.versionName)' in read('ota/OtaInstaller.java')
 assert 'ACTION_CHECK_USB' in read('main/HomeFragment.kt')
 mode=settings.split("var fullscreenMode: FullscreenMode",1)[1].split("@Deprecated",1)[0]
 assert '"usb-fullscreen-mode", FullscreenMode.IMMERSIVE.value' in mode

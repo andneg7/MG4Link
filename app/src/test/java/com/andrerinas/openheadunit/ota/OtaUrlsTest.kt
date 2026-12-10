@@ -7,7 +7,7 @@ import java.net.URL
 
 class OtaUrlsTest {
 
-    private val asset = "https://github.com/Skittle6938/MG4Link/releases/download/v2.2.7-beta21/MG4Link_2.2.7-beta21.apk"
+    private val asset = "https://github.com/andneg7/MG4Link/releases/download/v2.3.1-usb.4/MG4Link_2.3.1-usb.4.apk"
 
     @Test
     fun `the release list and this repository's assets may start a request`() {
@@ -26,9 +26,19 @@ class OtaUrlsTest {
     }
 
     @Test
+    fun `only the corresponding USB tag and APK name are accepted`() {
+        assertFalse(OtaUrls.isAllowedStart(URL(asset.replace("andneg7", "Skittle6938"))))
+        assertFalse(OtaUrls.isAllowedStart(URL(asset.replace("v2.3.1-usb.4", "v2.3.1-beta4"))))
+        assertFalse(OtaUrls.isAllowedStart(URL(asset.replace("MG4Link_2.3.1-usb.4", "MG4Link_2.3.1-usb.3"))))
+        assertFalse(OtaUrls.isAllowedStart(URL("$asset?redirect=1")))
+        assertFalse(OtaUrls.isUsbVersion("2.3.1-beta5"))
+        assertTrue(OtaUrls.isUsbVersion("2.3.1-usb.5"))
+    }
+
+    @Test
     fun `a path that climbs out of the release folder is refused`() {
-        assertFalse(OtaUrls.isAllowedStart(URL("https://github.com/Skittle6938/MG4Link/releases/download/../../someone/x.apk")))
-        assertFalse(OtaUrls.isAllowedStart(URL("https://github.com/Skittle6938/MG4Link/releases/download/%2e%2e/x.apk")))
+        assertFalse(OtaUrls.isAllowedStart(URL("https://github.com/andneg7/MG4Link/releases/download/../../someone/x.apk")))
+        assertFalse(OtaUrls.isAllowedStart(URL("https://github.com/andneg7/MG4Link/releases/download/%2e%2e/x.apk")))
     }
 
     @Test

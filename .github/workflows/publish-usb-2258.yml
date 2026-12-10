@@ -1,0 +1,83 @@
+name: Publish MG4Link USB 2258
+on:
+  push:
+    branches: [mg4link-usb]
+    paths: ['.github/workflows/publish-usb-2258.yml']
+
+permissions: {}
+concurrency:
+  group: mg4link-usb-2258
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'andneg7/MG4Link' && github.ref == 'refs/heads/mg4link-usb'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      MG4LINK_RELEASE: '1'
+      VERSION: 2.3.1-usb.4
+      TAG: v2.3.1-usb.4
+      APK: MG4Link_2.3.1-usb.4.apk
+    steps:
+      - name: Check out USB release source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Validate version and select Java 21
+        shell: bash
+        run: |
+          grep -Eq '^ *versionCode = 2258$' app/build.gradle.kts
+          grep -Fx '        versionName = "2.3.1-usb.4"' app/build.gradle.kts
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager 'platforms;android-34'
+          bash scripts/ci_android_sdk.sh
+      - name: Check and build the USB release
+        shell: bash
+        run: |
+          python3 scripts/check_usb_variant.py
+          python3 scripts/check_localization.py
+          ./gradlew :app:testCarDebugUnitTest --tests '*UsbLinkResetPolicyTest' --tests '*UsbBounceGuardTest' --tests '*UsbVideoFallbackTest' --tests '*OtaUrlsTest'
+          ./gradlew :app:assembleCarRelease
+          bash scripts/sign_car_apk.sh "$VERSION"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 28 --print-certs "$APK" | tee /tmp/mg4link-usb-certificate.txt
+          grep -F 'certificate SHA-256 digest: c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8' /tmp/mg4link-usb-certificate.txt
+          sha256sum -c "$APK.sha256"
+      - name: Store verified release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mg4link-usb-2258
+          path: |
+            MG4Link_2.3.1-usb.4.apk
+            MG4Link_2.3.1-usb.4.apk.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.repository == 'andneg7/MG4Link' && github.ref == 'refs/heads/mg4link-usb'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: 2.3.1-usb.4
+      TAG: v2.3.1-usb.4
+      APK: MG4Link_2.3.1-usb.4.apk
+    steps:
+      - name: Get the verified APK and checksum
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mg4link-usb-2258
+      - name: Publish only to the USB OTA channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          sha256sum -c "$APK.sha256"
+          gh release create "$TAG" "$APK" "$APK.sha256" --repo andneg7/MG4Link --target "$GITHUB_SHA" --latest=false --title "MG4Link USB $VERSION (2258)" --notes 'Serializza la riconnessione USB e annulla il tentativo programmato quando si esce. Resta USB-only; nessuna modifica ad Atlas. Verifica offline; prova su MG4 da effettuare a veicolo fermo.'

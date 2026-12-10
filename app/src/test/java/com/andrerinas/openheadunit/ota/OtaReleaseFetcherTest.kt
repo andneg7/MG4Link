@@ -36,4 +36,10 @@ class OtaReleaseFetcherTest {
         assertTrue(cmp("2.3.1-beta1", "2.3.0-dev") > 0)
         assertEquals(0, cmp("2.3.1-beta1", "2.3.1-beta1-phone-dev"))
     }
+
+    @Test
+    fun `USB releases increase numerically`() {
+        assertTrue(cmp("2.3.1-usb.10", "2.3.1-usb.9") > 0)
+    }
+
 }

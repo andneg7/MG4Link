@@ -949,7 +949,7 @@ class AapService : Service(), UsbReceiver.Listener {
                             this@AapService, commManager.isWirelessSession)
                         lastSessionOverUsb = !commManager.isWirelessSession
                         if (lastSessionOverUsb) com.andrerinas.openheadunit.connection.UsbBounceGuard.onUsbSessionStarted()
-                        usbReconnectFallbackJob?.cancel()
+                        cancelUsbReconnect()
                         accessoryHandshakeFailures = 0
                         automaticReconnectAttempts = 0
                         sendBroadcast(Intent(ACTION_REQUEST_NIGHT_MODE_UPDATE).apply {
@@ -1514,11 +1514,6 @@ class AapService : Service(), UsbReceiver.Listener {
         AllgoRelayNotifier.sessionEnded(this)
         com.andrerinas.openheadunit.utils.DongleBluetoothGuard.onSessionEnded(this)
         com.andrerinas.openheadunit.hud.SaicNavigationOutputs.stop()
-        // Fresh scan results for the next automatic channel choice; never during a session, where a
-        // scan takes the radio off the access point's channel.
-        com.andrerinas.openheadunit.utils.WifiChannelPicker.scanSoon(this)
-        // Give the car Wi-Fi back once wireless Android Auto has stayed down for a while.
-        scheduleStationRestore()
         isSwitchingToAccessory.set(false)
         releaseWifiLock()
 
@@ -1547,152 +1542,54 @@ class AapService : Service(), UsbReceiver.Listener {
         // the next connection. OpenHU keeps its session alive the entire service lifetime.
         safeMediaSessionCall { it.isActive = false }
         updateMediaSessionState(false)
-        if (state.isUserExit && !preemptingWirelessForUsb && wirelessEnabled()) {
-            wifiHandedBackOnExit = true
-            // With Start with the car on No, the next connection waits for Connect phone again.
-            userAskedThisRun = false
-        }
-        serviceScope.launch(Dispatchers.IO) {
-
-            val settings = App.provide(this@AapService).settings
-
-            if (preemptingWirelessForUsb) {
-                AppLog.i("AapService: Native AA disconnect during USB preempt — not re-initializing wireless.")
-                nativeAaHandshakeManager?.stop()
-            } else if (state.isUserExit) {
-                AppLog.i("AapService: Native AA user exit. Stopping handshake manager.")
-                nativeAaHandshakeManager?.stop()
-            } else {
-                // Unexpected disconnect — reset and re-initialize for auto-reconnect.
-                AppLog.i("AapService: Native AA disconnected. Resetting the handshake in 1.5s...")
-                nativeAaHandshakeManager?.stop()
-                // A USB session that ended with the phone still plugged in (a new screen height
-                // restarts the session): back over the cable, not wireless (2026-11-17).
-                val usbPhone = if (endedOverUsb) pluggedUsbPhone() else null
-                if (usbPhone != null && withContext(Dispatchers.Main) { reconnectOverUsb(usbPhone, "USB session ended") }) {
-                    // Wireless only if USB does not come back (reconnectOverUsb).
-                } else serviceScope.launch {
-                    delay(1500) // Give the hardware time to settle before re-initializing
-                    if (commManager.isBusy) {
-                        // The phone reconnects within ~300 ms; re-initialising now would tear
-                        // down the Bluetooth handshake server under the new session.
-                        AppLog.i("AapService: a new session is already up - skipping the delayed wireless re-init")
-                    } else if (!preemptingWirelessForUsb && !isSwitchingToAccessory.get()) {
-                        initWifiMode(force = true)
-                    }
-                }
-            }
-
-            if (state.isUserExit && wirelessEnabled()) {
-                // The car hotspot route.
-                // Closing the socket does not make the phone leave the network — it stays
-                // associated and Android Auto retries its wireless setup until it throttles itself
-                // — so the access point has to go, and for the same reason as above only once
-                // CommManager has finished. The access point is usually the
-                // user's own, and switching one back on is best effort, so it only comes down when
-                // they have already handed the app that job.
-                //
-                // Restarted rather than left down. It has to disappear for the phone to be put off
-                // it, but leaving it off charges the whole bring-up — measured at ~20s on a unit
-                // that refuses setSoftApConfiguration() — to the next connection, with the phone
-                // waiting through it. Paying it here spends the same seconds while the user is
-                // already walking away.
-                val action = UserExitHotspotPolicy.onUserExit(
-                    settings.autoEnableHotspot, settings.hotspotTeardownProvenUnsafe
-                )
-                commManager.awaitDisconnectComplete()
-                // Stop watching an access point nobody is connecting over, either way: this
-                // holds a system broadcast receiver and can still re-enable the hotspot on its
-                // own long after the user has finished with it.
-                softApCredentialsProvider?.stop()
-                when (action) {
-                    HotspotExitAction.DISABLE -> if (wifiHandedBackOnExit) {
-                        // Decision (2026-11-10): the user said no to Android Auto, so the car's
-                        // Wi-Fi client comes back now. Taking the hotspot down also puts the phone
-                        // off it; it comes back up when the user asks for Android Auto again.
-                        AppLog.i("AapService: CommManager teardown complete. User exit - switching the hotspot off and the car Wi-Fi back on now.")
-                        nativeAaHandshakeManager?.invalidateCredentials()
-                        HotspotManager.setHotspotEnabled(this@AapService, false)
-                        hotspotDownByUserExit = true
-                        HotspotManager.restorePausedStation(this@AapService, evenIfNotPaused = true)
-                    } else {
-                        AppLog.i("AapService: CommManager teardown complete. Restarting the hotspot so the phone leaves the network.")
-                        if (!HotspotManager.restart(this@AapService)) {
-                            // The one way to learn that this radio will not host an access point
-                            // again once it has been taken down. Remembered so it costs the user
-                            // one hotspot rather than one per session — from here on this device's
-                            // access point is left alone and the phone is told, in the branch
-                            // below, what that means.
-                            settings.hotspotTeardownProvenUnsafe = true
-                            AppLog.w(
-                                "AapService: This device did not bring its access point back after " +
-                                    "the app took it down, so it will not be taken down again. " +
-                                    "Ending a session will leave the phone on the network from now " +
-                                    "on — end it from the phone's own Android Auto notification if " +
-                                    "that becomes a problem."
-                            )
-                        }
-                    }
-                    HotspotExitAction.WARN_LEFT_UP -> AppLog.w(
-                        "AapService: Stopping the connection does not switch this device's hotspot " +
-                            "off — either the app was not given charge of it, or this device has " +
-                            "already shown it cannot switch one back on. So the phone stays " +
-                            "joined to it and Android Auto may keep retrying until it throttles " +
-                            "itself. Turn the hotspot off and on again to clear that, or end the " +
-                            "session from the phone's own Android Auto notification instead, which " +
-                            "makes it leave the network by itself."
-                    )
-                }
-            }
-
-            App.provide(this@AapService).audioDecoder.stop()
-            App.provide(this@AapService).videoDecoder.stop("AapService::onDisconnect")
-        }
-
-        // [FIX] Set cooldown flag for ALL user exits (not just USB).
-        // The WirelessServer checks this flag to reject instant reconnections.
+        // CommManager owns decoder teardown. Stopping them a second time from a detached
+        // coroutine can interfere with the next session during a fast reconnect.
         if (state.isUserExit) {
             userExitedAA = true
-            userExitCooldownUntil = android.os.SystemClock.elapsedRealtime() + USER_EXIT_COOLDOWN_MS
-            AppLog.i("AapService: User exit cooldown active for ${USER_EXIT_COOLDOWN_MS}ms")
+            userExitCooldownUntil = SystemClock.elapsedRealtime() + USER_EXIT_COOLDOWN_MS
+            AppLog.i("AapService: Manual USB exit; waiting for a new attach or a manual request")
         }
 
-        scheduleReconnectIfNeeded(state)
+        scheduleUsbReconnect(state, endedOverUsb)
     }
 
-    /**
-     * Schedules a USB reconnect check after an unexpected disconnect. Wireless sessions come back
-     * through the handshake re-init in [onDisconnected] instead, so nothing is scheduled while the
-     * wireless server is up.
-     */
-    private fun scheduleReconnectIfNeeded(state: CommManager.ConnectionState.Disconnected) {
-        if (wirelessServer != null) return
+    private fun cancelUsbReconnect() {
+        usbReconnectJob?.cancel()
+        usbReconnectJob = null
+    }
 
-        val settings = App.provide(this).settings
-        val lastType = settings.lastConnectionType
-
-        // USB auto-reconnect: try again after a delay to give dongles time to re-enumerate.
-        // Skip if the user voluntarily exited AA — the dongle is likely still connected with
-        // stale data, and reconnecting immediately just causes handshake failures. The next
-        // USB attach event will re-trigger the flow cleanly.
-        if (lastType == Settings.CONNECTION_TYPE_USB) {
-            if (state.isUserExit && !settings.autoStartOnUsb) {
-                AppLog.i("AapService: USB disconnect after user Exit. Skipping auto-reconnect (waiting for dongle re-enumeration).")
-                userExitedAA = true
-                return
-            }
-            if (state.isUserExit) {
-                AppLog.i("AapService: USB disconnect after user Exit with auto-start on USB. Will reconnect on next USB attach.")
-                return
-            }
-            if (!noteAutomaticReconnect("USB reconnect")) return
-            AppLog.i(
-                "AapService: USB disconnect. Scheduling reconnect check in ${USB_RECONNECT_DELAY_MS}ms " +
-                    "(attempt $automaticReconnectAttempts/$MAX_AUTOMATIC_RECONNECT_ATTEMPTS)...",
+    private fun scheduleUsbReconnect(state: CommManager.ConnectionState.Disconnected, endedOverUsb: Boolean) {
+        cancelUsbReconnect()
+        if (!UsbLinkResetPolicy.shouldRetry(
+                lastWasUsb = settings.lastConnectionType == Settings.CONNECTION_TYPE_USB,
+                userExit = state.isUserExit || userExitedAA,
             )
-            serviceScope.launch {
-                delay(USB_RECONNECT_DELAY_MS)
-                if (!commManager.isConnected) checkAlreadyConnectedUsb(force = true)
+        ) return
+        if (!noteAutomaticReconnect("USB reconnect")) return
+
+        AppLog.i(
+            "AapService: USB disconnect. Scheduling reconnect check in ${USB_RECONNECT_DELAY_MS}ms " +
+                "(attempt $automaticReconnectAttempts/$MAX_AUTOMATIC_RECONNECT_ATTEMPTS)",
+        )
+        usbReconnectJob = serviceScope.launch {
+            // Let the dongle re-enumerate and let CommManager release the old handle/decoders.
+            delay(USB_RECONNECT_DELAY_MS)
+            commManager.awaitDisconnectComplete()
+            if (userExitedAA || commManager.isBusy || isSwitchingToAccessory.get()) return@launch
+            val accessory = if (endedOverUsb) {
+                pluggedUsbPhone()?.takeIf { UsbDeviceCompat.isInAccessoryMode(it) }
+            } else null
+            val now = SystemClock.elapsedRealtime()
+            if (accessory != null && UsbLinkResetPolicy.mayReset(now, lastUsbLinkResetMs)) {
+                lastUsbLinkResetMs = now
+                AppLog.i("AapService: restarting the stale USB accessory link before rescan")
+                val reset = withContext(Dispatchers.IO) {
+                    frameworkUsbReset(accessory) || resetAccessoryUsbDevice(accessory)
+                }
+                if (reset) delay(UsbLinkResetPolicy.RESCAN_MS)
+            }
+            if (!userExitedAA && !commManager.isBusy && !isSwitchingToAccessory.get()) {
+                checkAlreadyConnectedUsb(force = true)
             }
         }
     }
@@ -2115,6 +2012,7 @@ class AapService : Service(), UsbReceiver.Listener {
             ACTION_START_WIRELESS, ACTION_START_WIRELESS_SCAN, ACTION_STOP_WIRELESS,
             ACTION_BT_AUTO_START, ACTION_BT_PHONE_LEFT -> Unit
             ACTION_NATIVE_AA_POKE -> {
+                cancelUsbReconnect()
                 // Older launcher integrations still issue this action. It can only retry USB.
                 com.andrerinas.openheadunit.connection.UsbBounceGuard.reset()
                 userExitedAA = false
@@ -2125,6 +2023,8 @@ class AapService : Service(), UsbReceiver.Listener {
                 AppLog.i("Disconnect action received.")
                 // Cancel any pending post-disconnect wait/poke so pill cancel
                 // does not keep reconnecting after the user backed out.
+                cancelUsbReconnect()
+                userExitedAA = true
                 nativeAaPokeJob?.cancel()
                 nativeAaPokeJob = null
                 // disconnect() has its own early-return when already Disconnected,
@@ -2138,6 +2038,7 @@ class AapService : Service(), UsbReceiver.Listener {
                 // observer in observeConnectionState() handles the rest — nothing to do here.
             }
             ACTION_CHECK_USB             -> {
+                cancelUsbReconnect()
                 // Manual USB reconnect (list tap / AOA switch follow-up). Clear the user-exit
                 // latch that otherwise waits for a physical unplug — soft reconnect never
                 // produces USB_ATTACH while the cable stays in.
@@ -2180,7 +2081,7 @@ class AapService : Service(), UsbReceiver.Listener {
             serviceScope.launch {
                 delay(USB_ATTACH_FALLBACK_DELAY_MS)
                 // Wireless Connected must not skip this — USB preempts SoftAP/P2P after v1.6.
-                if (!isSwitchingToAccessory.get() &&
+                if (!userExitedAA && !isSwitchingToAccessory.get() &&
                     (!commManager.isConnected || commManager.isWirelessSession)
                 ) {
                     AppLog.i("UsbAttachedActivity didn't handle $deviceName. Trying from service...")
@@ -2191,7 +2092,6 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     override fun onUsbDetach(device: UsbDevice) {
-        userExitedAA = false
         if (commManager.isConnectedToUsbDevice(device)) {
             // Cable physically removed — the USB connection is already dead, so skip the
             // ByeByeRequest send (which would block ~1 s trying to write to a gone device).
@@ -2201,7 +2101,7 @@ class AapService : Service(), UsbReceiver.Listener {
 
     override fun onUsbAccessoryDetach() {
         AppLog.i("USB Accessory detached. This might be a transient state (e.g., 100% battery). Attempting to re-sync...")
-        userExitedAA = false
+        if (userExitedAA) return
         if (commManager.isConnected) {
             commManager.disconnect(sendByeBye = false, isUserExit = false)
         }
@@ -2209,6 +2109,7 @@ class AapService : Service(), UsbReceiver.Listener {
         // Wait a bit and check if the device is still there in normal mode
         serviceScope.launch {
             delay(1500) // Give the phone/system time to settle its USB state
+            if (userExitedAA) return@launch
             AppLog.i("Accessory detach cooldown finished. Checking for re-connection...")
             checkAlreadyConnectedUsb(force = true)
         }
@@ -2568,7 +2469,7 @@ class AapService : Service(), UsbReceiver.Listener {
     @Volatile private var musicRecoveryDone = false
     private var musicRecoveryJob: Job? = null
     private var usbPictureWatchJob: Job? = null
-    private var usbReconnectFallbackJob: Job? = null
+    private var usbReconnectJob: Job? = null
 
     /** A phone on the car's USB socket (in accessory mode or not), when USB is in use. */
     private fun pluggedUsbPhone(): UsbDevice? {
@@ -2578,36 +2479,6 @@ class AapService : Service(), UsbReceiver.Listener {
             UsbDeviceCompat.isAndroidDevice(it) &&
                 !com.andrerinas.openheadunit.connection.UsbBounceGuard.isPaused(UsbDeviceCompat.getUniqueName(it))
         }
-    }
-
-    private fun usbSessionUp() = commManager.isConnected && !commManager.isWirelessSession
-
-    /**
-     * Brings Android Auto back over the cable to [device] instead of wireless: after the session
-     * restarted for a new screen height, or when the driver asks for Android Auto again. Once a
-     * USB session has ended, the phone's Android Auto no longer reads its accessory link, so the
-     * link is reset first (as unplugging does) and the phone comes back as a new device. Wireless
-     * only if USB is not back after a while. False when the link was reset too recently.
-     */
-    private fun reconnectOverUsb(device: UsbDevice, reason: String, mac: String? = null): Boolean {
-        val now = SystemClock.elapsedRealtime()
-        val accessory = UsbDeviceCompat.isInAccessoryMode(device)
-        if (accessory && !UsbLinkResetPolicy.mayReset(now, lastUsbLinkResetMs)) return false
-        if (accessory) lastUsbLinkResetMs = now
-        AppLog.i("AapService: $reason with ${UsbDeviceCompat(device).uniqueName} on the cable - reconnecting over USB${if (accessory) ", resetting the link first" else ""}")
-        serviceScope.launch(Dispatchers.IO) {
-            if (accessory && (frameworkUsbReset(device) || resetAccessoryUsbDevice(device))) delay(UsbLinkResetPolicy.RESCAN_MS)
-            withContext(Dispatchers.Main) { if (!usbSessionUp()) checkAlreadyConnectedUsb(force = true) }
-        }
-        usbReconnectFallbackJob?.cancel()
-        usbReconnectFallbackJob = serviceScope.launch {
-            delay(UsbLinkResetPolicy.USB_FALLBACK_MS)
-            if (commManager.isBusy || isSwitchingToAccessory.get()) return@launch
-            AppLog.i("AapService: USB not back after $reason - going wireless")
-            initWifiMode(force = true)
-            if (mac != null) scheduleNativeAaPoke(mac, reason = "manual poke")
-        }
-        return true
     }
 
     /**

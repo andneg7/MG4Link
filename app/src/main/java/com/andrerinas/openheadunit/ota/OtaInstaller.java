@@ -94,6 +94,9 @@ final class OtaInstaller {
         if (!context.getPackageName().equals(info.packageName)) {
             throw new IllegalStateException("APK package mismatch: " + info.packageName);
         }
+        if (!OtaUrls.isUsbVersion(info.versionName)) {
+            throw new SecurityException("APK is not an MG4Link USB build");
+        }
         long newCode = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
         PackageInfo installed = pm.getPackageInfo(context.getPackageName(),
                 PackageManager.GET_SIGNING_CERTIFICATES);

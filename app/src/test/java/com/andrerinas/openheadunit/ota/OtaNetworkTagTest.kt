@@ -57,7 +57,7 @@ class OtaNetworkTagTest {
 
     @Test fun `every redirect of a download is tagged too`() {
         val seen = mutableListOf<Int>()
-        val asset = "https://github.com/${OtaUrls.REPO}/releases/download/v1/MG4Link.apk"
+        val asset = "https://github.com/${OtaUrls.REPO}/releases/download/v2.3.1-usb.4/MG4Link_2.3.1-usb.4.apk"
         val file = "https://objects.githubusercontent.com/release/MG4Link.apk"
         val answers = mapOf(asset to (302 to file), file to (200 to null))
         val start = URL(asset)

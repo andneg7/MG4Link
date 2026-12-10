@@ -34,7 +34,11 @@ final class OtaReleaseFetcher {
                 );
             }
             if (release == null) {
-                return failure(context.getString(R.string.ota_error_no_release), allowBetaUpdates);
+                return new OtaUpdateManager.UpdateInfo(
+                        true, false, BuildConfig.VERSION_NAME, BuildConfig.VERSION_NAME,
+                        null, null, null, null, null,
+                        context.getString(R.string.ota_status_up_to_date), false
+                );
             }
             return buildUpdateInfoFromGitHubRelease(context, release, allowBetaUpdates);
         } catch (Exception e) {
@@ -58,7 +62,8 @@ final class OtaReleaseFetcher {
         String releaseNotes = OtaReleaseAssets.firstNonEmpty(release.optString("body", null), "");
         boolean prerelease = release.optBoolean("prerelease", false);
 
-        OtaReleaseAssets.ApkAsset apkAsset = OtaReleaseAssets.selectGitHubApkAsset(release.optJSONArray("assets"));
+        JSONArray assets = usbAssets(release.optJSONArray("assets"), release.optString("tag_name"), latestVersion);
+        OtaReleaseAssets.ApkAsset apkAsset = OtaReleaseAssets.selectGitHubApkAsset(assets);
         if (apkAsset == null) {
             return new OtaUpdateManager.UpdateInfo(
                     false, false, BuildConfig.VERSION_NAME, latestVersion, releaseName, releaseNotes,
@@ -70,7 +75,7 @@ final class OtaReleaseFetcher {
         String expectedSha256 = null;
         if (updateAvailable) {
             OtaReleaseAssets.HashAsset hashAsset =
-                    OtaReleaseAssets.selectGitHubHashAsset(release.optJSONArray("assets"), apkAsset.name);
+                    OtaReleaseAssets.selectGitHubHashAsset(assets, apkAsset.name);
             if (hashAsset == null) {
                 return new OtaUpdateManager.UpdateInfo(
                         true, true, BuildConfig.VERSION_NAME, latestVersion, releaseName, releaseNotes,
@@ -135,14 +140,31 @@ final class OtaReleaseFetcher {
         }
     }
 
-    private static JSONObject selectGitHubRelease(JSONArray releases, boolean allowBetaUpdates) {
+    static JSONArray usbAssets(JSONArray assets, String tag, String version) {
+        JSONArray accepted = new JSONArray();
+        if (assets == null || !OtaUrls.isUsbVersion(version) || !("v" + version).equals(tag)) return accepted;
+        String expected = OtaUrls.usbApkName(version);
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null) continue;
+            String name = asset.optString("name");
+            if ((expected.equals(name) || (expected + ".sha256").equals(name))
+                    && OtaUrls.usbAssetUrl(tag, name).equals(asset.optString("browser_download_url"))) {
+                accepted.put(asset);
+            }
+        }
+        return accepted;
+    }
+
+    static JSONObject selectGitHubRelease(JSONArray releases, boolean allowBetaUpdates) {
         if (releases == null || releases.length() == 0) return null;
 
         JSONObject best = null;
         String bestVersion = null;
         for (int i = 0; i < releases.length(); i++) {
             JSONObject candidate = releases.optJSONObject(i);
-            if (candidate == null || candidate.optBoolean("draft", false)) continue;
+            if (candidate == null || candidate.optBoolean("draft", false)
+                    || !OtaUrls.isUsbTag(candidate.optString("tag_name"))) continue;
             boolean prerelease = candidate.optBoolean("prerelease", false);
             if (prerelease && !allowBetaUpdates) continue;
 
