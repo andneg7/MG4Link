@@ -1,8 +1,10 @@
 package com.andrerinas.openheadunit.main
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.Environment
@@ -20,6 +22,7 @@ import com.andrerinas.openheadunit.BuildConfig
 import com.andrerinas.openheadunit.R
 import com.andrerinas.openheadunit.ota.OtaController
 import com.andrerinas.openheadunit.app.BaseActivity
+import com.andrerinas.openheadunit.ota.PicoVoice
 import com.andrerinas.openheadunit.utils.AllgoPackage
 import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.BluetoothHelper
@@ -53,10 +56,18 @@ class DaSettingsActivity : BaseActivity() {
         DISPLAY(R.string.dset_tab_display, R.drawable.ic_da_display),
         SOUND(R.string.dset_tab_sound, R.drawable.ic_volume),
         CAR(R.string.dset_tab_car, R.drawable.ic_directions_car),
+        MAPS(R.string.dset_section_maps, R.drawable.ic_map),
         ABOUT(R.string.dset_tab_about, R.drawable.ic_da_about),
     }
 
     private var refreshOnReturn = false
+    private val picoInstalled = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.data?.schemeSpecificPart == PicoVoice.PACKAGE && Tab.values()[selectedTab] == Tab.SOUND) {
+                showTab(selectedTab)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +98,8 @@ class DaSettingsActivity : BaseActivity() {
             }
         }
         showTab(selectedTab)
+        val picoFilter = IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
+        ContextCompat.registerReceiver(this, picoInstalled, picoFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onResume() {
@@ -105,6 +118,7 @@ class DaSettingsActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(picoInstalled)
         list.removeCallbacks(batteryRecheck)
         ota?.stop()
         ota = null
@@ -126,6 +140,7 @@ class DaSettingsActivity : BaseActivity() {
             Tab.DISPLAY -> displayTab()
             Tab.SOUND -> soundTab()
             Tab.CAR -> carTab()
+            Tab.MAPS -> mapsTab()
             Tab.ABOUT -> aboutTab()
         }
         dropEmptySections()
@@ -247,53 +262,6 @@ class DaSettingsActivity : BaseActivity() {
                     phoneAppliesOnReconnect()
                 })
         }
-        // The extra map (#77) and, when on, where it shows and how. It shows on the cluster (not the
-        // Standard's, SWI69) or in MG4 Dash's tile (ProjectionTileService); with neither, nothing to set.
-        val tile = mapTileHostInstalled()
-        val cluster = phone.mapTarget == Settings.MAP_TARGET_CLUSTER
-        val targetPossible = if (cluster) clusterPicture else tile
-        if (clusterPicture || tile) {
-            section(R.string.dset_section_extra_map)
-            row(R.string.dset_extra_map, R.string.dset_extra_map_summary, yesNo(phone.extraMap) {
-                phone.extraMap = it
-                phoneAppliesOnReconnect()
-                showTab(selectedTab)
-            })
-        }
-        if (phone.extraMap && (clusterPicture || tile)) {
-            // A choice only when both places can show it, or to leave one that cannot.
-            if (clusterPicture && tile || !targetPossible) {
-                row(R.string.dset_map_target, R.string.dset_map_target_summary,
-                    choices(listOf(getString(R.string.dset_map_target_cluster), getString(R.string.dset_map_target_dash)),
-                        phone.mapTarget) {
-                        phone.mapTarget = it
-                        phoneAppliesOnReconnect()
-                        showTab(selectedTab)
-                    })
-            }
-            // On the cluster the map is always dark (ClusterSinkProbe.mapTheme): the theme is the tile's.
-            // Auto by default, which follows MG4Link's own day/night; forcing it is an advanced option.
-            if (!cluster && advanced) {
-                row(R.string.dset_map_theme, R.string.dset_map_theme_summary,
-                    choices(listOf(R.string.dset_map_theme_auto, R.string.dset_map_theme_light, R.string.dset_map_theme_dark)
-                        .map { getString(it) }, phone.mapTheme) {
-                        phone.mapTheme = it
-                        phoneAppliesOnReconnect()
-                    })
-            }
-            // MG4Link's own estimate, said so in its summary: Maps does not send its figure (#86). It reads
-            // the car's battery from Mg4EnergyProvider, which only runs with the range sent to Maps.
-            if (settings.batteryForGoogleMaps) {
-                row(R.string.dset_cluster_arrival, R.string.dset_cluster_arrival_summary, yesNo(phone.clusterArrivalBattery) {
-                    phone.clusterArrivalBattery = it
-                })
-            }
-            if (advanced) {
-                // The size Maps draws its panels at, on the cluster or in an app's tile, kept for each (#86).
-                rowText(getString(R.string.dset_cluster_map_size), getString(R.string.dset_cluster_map_size_summary),
-                    value(getString(R.string.dset_dpi, phone.extraMapDpi)) { pickMapDensity(phone, cluster) })
-            }
-        }
         // The Standard's cluster (SWI69) has no picture link, so no media page to draw on.
         if (clusterPicture || phone.clusterMedia) {
             section(R.string.dset_section_cluster)
@@ -368,7 +336,7 @@ class DaSettingsActivity : BaseActivity() {
             .setTitle(title)
             .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .showLarge()
     }
 
     /**
@@ -432,16 +400,6 @@ class DaSettingsActivity : BaseActivity() {
                 appliesOnReconnect()
             })
         }
-        // The voice that says other apps' commands to the phone's assistant (#71, #100).
-        val googleVoice = com.andrerinas.openheadunit.utils.GoogleVoice
-        row(R.string.dset_google_voice, R.string.dset_google_voice_summary,
-            if (googleVoice.isInstalled(this)) value(getString(R.string.dset_google_voice_installed), null)
-            else button(getString(R.string.dset_google_voice_install)) {
-                refreshOnReturn = true
-                googleVoice.openStore(this) {
-                    Toast.makeText(this, R.string.dset_google_voice_no_store, Toast.LENGTH_LONG).show()
-                }
-            })
         // The voice at the rate the car's own Android Auto asks the phone for (#85).
         val voiceRate = com.andrerinas.openheadunit.aap.GuidanceRate
         val refused = settings.guidanceHighQuality && settings.guidanceRefusals >= voiceRate.LIMIT
@@ -483,6 +441,39 @@ class DaSettingsActivity : BaseActivity() {
             row(R.string.dset_buffer, R.string.dset_buffer_summary,
                 choices(listOf("0,5 s", "1 s", "1,5 s"), buffer) { settings.mediaAudioBufferMillis = buffers[it] })
         }
+        // The voice that says other apps' commands to the phone's assistant (#71, #100): only for
+        // the few apps that drive the assistant, so last, with the advanced options.
+        if (advanced) appVoiceSection()
+    }
+
+    private fun appVoiceSection() {
+        section(R.string.dset_section_app_voice)
+        note(R.string.dset_app_voice_note)
+        val engine = when {
+            !settings.appVoiceCommands -> 0
+            settings.assistantUsePico -> 2
+            else -> 1
+        }
+        row(R.string.dset_assistant_voice, R.string.dset_assistant_voice_summary,
+            choices(listOf(getString(R.string.dset_app_voice_off), getString(R.string.dset_google_voice_recommended),
+                getString(R.string.dset_pico_voice)), engine) {
+                settings.appVoiceCommands = it != 0
+                if (it != 0) settings.assistantUsePico = it == 2
+                showTab(selectedTab)
+            })
+        if (!settings.appVoiceCommands) return
+        val googleVoice = com.andrerinas.openheadunit.utils.GoogleVoice
+        row(R.string.dset_google_voice, R.string.dset_google_voice_options,
+            if (googleVoice.isInstalled(this)) value(getString(R.string.dset_google_voice_installed), null)
+            else button(getString(R.string.dset_google_voice_install)) {
+                refreshOnReturn = true
+                googleVoice.openStore(this) {
+                    Toast.makeText(this, R.string.dset_google_voice_no_store, Toast.LENGTH_LONG).show()
+                }
+            })
+        row(R.string.dset_pico_voice, R.string.dset_pico_voice_summary,
+            if (PicoVoice.isInstalled(this)) value(getString(R.string.dset_google_voice_installed), null)
+            else button(getString(R.string.dset_google_voice_install)) { PicoVoice.install(this) })
     }
 
     private fun carTab() {
@@ -498,26 +489,6 @@ class DaSettingsActivity : BaseActivity() {
                     (battery.pack?.let { " · " + getString(R.string.battery_live_health, it, battery.sohPercent) } ?: ""),
                 null,
             ))
-        }
-        section(R.string.dset_section_maps)
-        row(R.string.dset_maps_range, R.string.dset_maps_range_summary, yesNo(settings.batteryForGoogleMaps) {
-            settings.batteryForGoogleMaps = it
-            // The trips only serve the range Maps is sent.
-            showTab(selectedTab)
-        })
-        // Maps always gets MG4Link's consumption model with the range (Mg4EnergyReporter): no option.
-        if (settings.batteryForGoogleMaps) {
-            row(R.string.trip_option, R.string.trip_option_summary, yesNo(settings.tripRecording) {
-                settings.tripRecording = it
-                showTab(selectedTab)
-            })
-            if (settings.tripRecording) {
-                rowText(getString(R.string.trip_start), getString(R.string.trip_button_summary),
-                    button(getString(TripDialogs.buttonLabel(this))) { TripDialogs.toggle(this) { showTab(selectedTab) } })
-                val saved = com.andrerinas.openheadunit.vehicle.TripRecorder.savedCount(this)
-                rowText(getString(R.string.trip_files), getString(R.string.trip_files_summary, saved),
-                    button(getString(R.string.trip_copy)) { copyTripsToUsb() })
-            }
         }
         section(R.string.dset_section_abrp)
         // ABRP live data over the car's T-box: off by default, the token is the user's.
@@ -540,19 +511,8 @@ class DaSettingsActivity : BaseActivity() {
         }
         // Battery heating where the firmware has it; the battery's figures feed Maps' range and ABRP
         // (Mg4EnergyProvider, AbrpUploader), so they show while one of them is on.
-        val heating = com.andrerinas.openheadunit.vehicle.ChargeStopPreheatPolicy.supportedOnThisCar()
         val figuresUsed = settings.batteryForGoogleMaps || settings.abrpEnabled
-        if (heating || (advanced && figuresUsed)) section(R.string.dset_section_battery)
-        if (heating) {
-            row(R.string.dset_preheat, R.string.dset_preheat_summary, yesNo(settings.batteryPreheatBeforeCharger) {
-                settings.batteryPreheatBeforeCharger = it
-                showTab(selectedTab)
-            })
-            if (settings.batteryPreheatBeforeCharger) {
-                row(R.string.dset_preheat_lead, R.string.dset_preheat_lead_summary,
-                    value(getString(R.string.dset_minutes, settings.batteryPreheatMinutes)) { pickPreheatLead() })
-            }
-        }
+        if (advanced && figuresUsed) section(R.string.dset_section_battery)
         if (advanced && figuresUsed) {
             // Until the car gives its battery, the default 64 kWh pack would show wrong figures.
             val waiting = batteryWaiting(battery)
@@ -567,6 +527,106 @@ class DaSettingsActivity : BaseActivity() {
                 value(if (waiting) waitText else batterySohText(this, battery)) { editSoh(battery.sohPercent) })
             row(R.string.dset_battery_reset, R.string.dset_battery_reset_summary,
                 button(getString(R.string.dset_battery_reset_button)) { resetBattery() })
+        }
+    }
+
+    /** Everything about Google Maps in one place: what it is sent, its charging stops, the extra map. */
+    private fun mapsTab() {
+        val advanced = settings.showAdvancedSettings
+        // The charging margins and the extra map are the chosen phone's own settings (#90).
+        val phone = if (editingLivePhone()) settings else editedSettings()
+        if (settings.phoneProfiles) phonePicker(R.string.dset_settings_of_maps_summary)
+        section(R.string.dset_section_maps_battery)
+        row(R.string.dset_maps_range, R.string.dset_maps_range_summary, yesNo(settings.batteryForGoogleMaps) {
+            settings.batteryForGoogleMaps = it
+            // The trips only serve the range Maps is sent.
+            showTab(selectedTab)
+        })
+        // Maps always gets MG4Link's consumption model with the range (Mg4EnergyReporter): no option.
+        if (settings.batteryForGoogleMaps) {
+            // Maps plans its charging stops to arrive with at least this much (sensor 26), and aims
+            // for the destination figure when it plans a new route. Typed by hand; empty = Google's.
+            row(R.string.dset_min_charger_arrival, R.string.dset_min_charger_arrival_summary,
+                value(percentOrAuto(phone.evMinChargerArrivalPercent)) {
+                    editPercent(R.string.dset_min_charger_arrival, phone.evMinChargerArrivalPercent,
+                        com.andrerinas.openheadunit.utils.Settings.EV_MIN_CHARGER_RANGE) { phone.evMinChargerArrivalPercent = it }
+                })
+            row(R.string.dset_destination_arrival, R.string.dset_destination_arrival_summary,
+                value(percentOrAuto(phone.evDestinationArrivalPercent)) {
+                    editPercent(R.string.dset_destination_arrival, phone.evDestinationArrivalPercent,
+                        com.andrerinas.openheadunit.utils.Settings.EV_DESTINATION_RANGE) { phone.evDestinationArrivalPercent = it }
+                })
+            row(R.string.trip_option, R.string.trip_option_summary, yesNo(settings.tripRecording) {
+                settings.tripRecording = it
+                // The drive under way is kept if it can already check Maps' forecast.
+                if (!it) com.andrerinas.openheadunit.vehicle.TripRecorder.finish(this, "option_off")
+                showTab(selectedTab)
+            })
+            if (settings.tripRecording) {
+                val saved = com.andrerinas.openheadunit.vehicle.TripRecorder.savedCount(this)
+                rowText(getString(R.string.trip_files), getString(R.string.trip_files_summary, saved),
+                    button(getString(R.string.trip_copy)) { copyTripsToUsb() })
+            }
+        }
+        // Battery heating before a charging stop of Maps' route, where the firmware has it.
+        val heating = com.andrerinas.openheadunit.vehicle.ChargeStopPreheatPolicy.supportedOnThisCar()
+        if (heating) {
+            row(R.string.dset_preheat, R.string.dset_preheat_summary, yesNo(settings.batteryPreheatBeforeCharger) {
+                settings.batteryPreheatBeforeCharger = it
+                showTab(selectedTab)
+            })
+            if (settings.batteryPreheatBeforeCharger) {
+                row(R.string.dset_preheat_lead, R.string.dset_preheat_lead_summary,
+                    value(getString(R.string.dset_minutes, settings.batteryPreheatMinutes)) { pickPreheatLead() })
+            }
+        }
+        val clusterPicture = clusterCanShowPicture()
+        // The extra map (#77) and, when on, where it shows and how. It shows on the cluster (not the
+        // Standard's, SWI69) or in MG4 Dash's tile (ProjectionTileService); with neither, nothing to set.
+        val tile = mapTileHostInstalled()
+        val cluster = phone.mapTarget == Settings.MAP_TARGET_CLUSTER
+        val targetPossible = if (cluster) clusterPicture else tile
+        if (clusterPicture || tile) {
+            section(R.string.dset_section_extra_map)
+            row(R.string.dset_extra_map, R.string.dset_extra_map_summary, yesNo(phone.extraMap) {
+                phone.extraMap = it
+                phoneAppliesOnReconnect()
+                showTab(selectedTab)
+            })
+        }
+        if (phone.extraMap && (clusterPicture || tile)) {
+            // A choice only when both places can show it, or to leave one that cannot.
+            if (clusterPicture && tile || !targetPossible) {
+                row(R.string.dset_map_target, R.string.dset_map_target_summary,
+                    choices(listOf(getString(R.string.dset_map_target_cluster), getString(R.string.dset_map_target_dash)),
+                        phone.mapTarget) {
+                        phone.mapTarget = it
+                        phoneAppliesOnReconnect()
+                        showTab(selectedTab)
+                    })
+            }
+            // On the cluster the map is always dark (ClusterSinkProbe.mapTheme): the theme is the tile's.
+            // Auto by default, which follows MG4Link's own day/night; forcing it is an advanced option.
+            if (!cluster && advanced) {
+                row(R.string.dset_map_theme, R.string.dset_map_theme_summary,
+                    choices(listOf(R.string.dset_map_theme_auto, R.string.dset_map_theme_light, R.string.dset_map_theme_dark)
+                        .map { getString(it) }, phone.mapTheme) {
+                        phone.mapTheme = it
+                        phoneAppliesOnReconnect()
+                    })
+            }
+            // MG4Link's own estimate, said so in its summary: Maps does not send its figure (#86). It reads
+            // the car's battery from Mg4EnergyProvider, which only runs with the range sent to Maps.
+            if (settings.batteryForGoogleMaps) {
+                row(R.string.dset_cluster_arrival, R.string.dset_cluster_arrival_summary, yesNo(phone.clusterArrivalBattery) {
+                    phone.clusterArrivalBattery = it
+                })
+            }
+            if (advanced) {
+                // The size Maps draws its panels at, on the cluster or in an app's tile, kept for each (#86).
+                rowText(getString(R.string.dset_cluster_map_size), getString(R.string.dset_cluster_map_size_summary),
+                    value(getString(R.string.dset_dpi, phone.extraMapDpi)) { pickMapDensity(phone, cluster) })
+            }
         }
     }
 
@@ -620,7 +680,7 @@ class DaSettingsActivity : BaseActivity() {
                 .setMessage(R.string.restore_allgo_message)
                 .setPositiveButton(R.string.restore_allgo_confirm) { _, _ -> AllgoPackage.restoreAllgo(this) }
                 .setNegativeButton(R.string.cancel, null)
-                .show()
+                .showLarge()
         })
     }
 
@@ -674,19 +734,22 @@ class DaSettingsActivity : BaseActivity() {
                     settings.batteryNetCapacityKwh = variants[i - 1].usableKwh
                     settings.batteryCapacityManual = true
                 }
+                // Shared with MG4 Dash: a choice by hand goes to both apps.
+                runCatching { com.andrerinas.openheadunit.vehicle.SharedBattery.onChoice(this, variants.getOrNull(i - 1)) }
                 com.andrerinas.openheadunit.vehicle.Mg4EnergyProvider.refresh()
                 showTab(selectedTab)
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .showLarge()
     }
 
     private fun editCapacity(current: Float) {
         val input = android.widget.EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText(String.format(java.util.Locale.getDefault(), "%.1f", current))
-            textSize = 30f
+            textSize = 40f
             setSelectAllOnFocus(true)
+            darkInput(this)
             minWidth = dp(320)
         }
         val box = FrameLayout(this).apply {
@@ -707,11 +770,12 @@ class DaSettingsActivity : BaseActivity() {
             .setNeutralButton(R.string.battery_auto) { _, _ ->
                 settings.batteryCapacityManual = false
                 settings.mg4Variant = com.andrerinas.openheadunit.vehicle.Mg4Variant.AUTO
+                runCatching { com.andrerinas.openheadunit.vehicle.SharedBattery.onChoice(this, null) }
                 com.andrerinas.openheadunit.vehicle.Mg4EnergyProvider.refresh()
                 showTab(selectedTab)
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .showLarge()
     }
 
     /**
@@ -723,8 +787,9 @@ class DaSettingsActivity : BaseActivity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(settings.abrpToken)
             hint = getString(R.string.dset_abrp_token_hint)
-            textSize = 24f
+            textSize = 30f
             setSelectAllOnFocus(true)
+            darkInput(this)
             minWidth = dp(560)
         }
         val result = TextView(this).apply {
@@ -792,6 +857,7 @@ class DaSettingsActivity : BaseActivity() {
             }
         }
         dialog.show()
+        largeTitle(dialog)
     }
 
     /** A token or key: enough of it to recognise, not enough to read off the screen. */
@@ -802,8 +868,9 @@ class DaSettingsActivity : BaseActivity() {
         val input = android.widget.EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(current)
-            textSize = 24f
+            textSize = 30f
             setSelectAllOnFocus(true)
+            darkInput(this)
             minWidth = dp(560)
         }
         val box = FrameLayout(this).apply {
@@ -818,15 +885,63 @@ class DaSettingsActivity : BaseActivity() {
                 showTab(selectedTab)
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .showLarge()
+    }
+
+    private fun percentOrAuto(percent: Int) = if (percent > 0) "$percent %" else getString(R.string.dset_auto)
+
+    /**
+     * A text field in a dialog, readable on its dark background: the field is made with the
+     * activity's context, whose theme would draw the typed text in black.
+     */
+    private fun darkInput(input: android.widget.EditText) {
+        input.setTextColor(ContextCompat.getColor(this, R.color.da_text))
+        input.setHintTextColor(ContextCompat.getColor(this, R.color.da_muted))
+        input.backgroundTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.da_accent))
+        input.highlightColor = ContextCompat.getColor(this, R.color.da_border)
+    }
+
+    /** A battery % typed by hand within [range]; Automatic (0) leaves Google's own value. Sent to Maps at once. */
+    private fun editPercent(title: Int, current: Int, range: IntRange, onSave: (Int) -> Unit) {
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            if (current > 0) setText(current.toString())
+            hint = "${range.first} – ${range.last} %"
+            textSize = 40f
+            setSelectAllOnFocus(true)
+            darkInput(this)
+            minWidth = dp(320)
+        }
+        val box = FrameLayout(this).apply {
+            setPadding(dp(32), dp(16), dp(32), dp(8))
+            addView(input)
+        }
+        fun save(value: Int) {
+            onSave(value)
+            // Maps hears it at once only when it is the connected phone's own value.
+            if (editingLivePhone()) com.andrerinas.openheadunit.aap.protocol.messages.EvTripSettingsEvent.sendCurrent(this)
+            showTab(selectedTab)
+        }
+        MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val typed = input.text.toString().trim().toIntOrNull()
+                // Empty or 0 means Automatic; any other number is brought into the range.
+                save(if (typed == null || typed == 0) 0 else typed.coerceIn(range))
+            }
+            .setNeutralButton(R.string.dset_auto) { _, _ -> save(0) }
+            .setNegativeButton(R.string.cancel, null)
+            .showLarge()
     }
 
     private fun editSoh(current: Float) {
         val input = android.widget.EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText(String.format(java.util.Locale.getDefault(), "%.1f", current))
-            textSize = 30f
+            textSize = 40f
             setSelectAllOnFocus(true)
+            darkInput(this)
             minWidth = dp(320)
         }
         val box = FrameLayout(this).apply {
@@ -850,7 +965,7 @@ class DaSettingsActivity : BaseActivity() {
                 showTab(selectedTab)
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .showLarge()
     }
 
     /** Battery, version and Maps model back to what the car says. */
@@ -858,6 +973,7 @@ class DaSettingsActivity : BaseActivity() {
         settings.batteryCapacityManual = false
         settings.batterySohManual = false
         settings.mg4Variant = com.andrerinas.openheadunit.vehicle.Mg4Variant.AUTO
+        runCatching { com.andrerinas.openheadunit.vehicle.SharedBattery.onChoice(this, null) }
         com.andrerinas.openheadunit.vehicle.BatteryCapacityMeter.clear(this)
         com.andrerinas.openheadunit.vehicle.Mg4EnergyProvider.refresh()
         showTab(selectedTab)
@@ -872,7 +988,7 @@ class DaSettingsActivity : BaseActivity() {
                 showTab(selectedTab)
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .showLarge()
     }
 
     private fun bondedPhoneNames(): Map<String, String> = try {
@@ -962,7 +1078,7 @@ class DaSettingsActivity : BaseActivity() {
                 showTab(selectedTab)
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .showLarge()
     }
 
     private fun copyTripsToUsb() {
@@ -1088,6 +1204,7 @@ class DaSettingsActivity : BaseActivity() {
         window?.setFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         dialog.show()
+        largeTitle(dialog)
         window?.let {
             SystemUI.applyWindow(it, Settings.FullscreenMode.IMMERSIVE)
             it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
@@ -1258,3 +1375,12 @@ class DaSettingsActivity : BaseActivity() {
             Intent(context, DaSettingsActivity::class.java).apply { tab?.let { putExtra(EXTRA_TAB, it) } }
     }
 }
+
+/** The dialog's title, sized for the car's screen: the dialog theme leaves it at the phone size. */
+internal fun largeTitle(dialog: android.app.Dialog) {
+    dialog.findViewById<android.widget.TextView>(androidx.appcompat.R.id.alertTitle)?.textSize = 32f
+}
+
+/** Shows the dialog with a title sized for the car's screen. */
+internal fun com.google.android.material.dialog.MaterialAlertDialogBuilder.showLarge(): androidx.appcompat.app.AlertDialog =
+    show().also { largeTitle(it) }

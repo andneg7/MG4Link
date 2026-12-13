@@ -724,6 +724,8 @@ class AapService : Service(), UsbReceiver.Listener {
                 }
                 Intent.ACTION_SHUTDOWN -> {
                     AppLog.i("WakeDetect: SHUTDOWN (system shutting down, not hibernating)")
+                    // The stop is timed from here for the start reserve of the next drive.
+                    com.andrerinas.openheadunit.vehicle.DriveStart.carGoingOff()
                     tearDownBeforeShutdown { goAsync() }
                 }
                 else -> {
@@ -830,8 +832,6 @@ class AapService : Service(), UsbReceiver.Listener {
         observeConnectionState()
         registerReceivers()
         com.andrerinas.openheadunit.utils.DongleBluetoothGuard.onServiceStarted(this)
-        // Pico TTS, installed by earlier versions, is gone: Google's voice says the commands (#100).
-        com.andrerinas.openheadunit.utils.GoogleVoice.removeOldPico(this)
 
         // Initialize MediaSession early and set it active immediately.
         // This ensures media button routing works even BEFORE an AA connection,

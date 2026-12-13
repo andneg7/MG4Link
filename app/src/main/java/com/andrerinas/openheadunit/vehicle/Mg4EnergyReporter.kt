@@ -3,7 +3,9 @@ package com.andrerinas.openheadunit.vehicle
 import android.os.SystemClock
 import com.andrerinas.openheadunit.App
 import com.andrerinas.openheadunit.aap.AapTransport
+import com.andrerinas.openheadunit.aap.VehicleSensors
 import com.andrerinas.openheadunit.aap.protocol.messages.RawVehicleEnergyModelEvent
+import com.andrerinas.openheadunit.aap.protocol.messages.SensorEvent
 import com.andrerinas.openheadunit.aap.protocol.messages.VehicleEnergyModelEvent
 import com.andrerinas.openheadunit.utils.AppLog
 import java.util.concurrent.ConcurrentHashMap
@@ -16,6 +18,9 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Sends VehicleEnergyModel on sensor 23 and/or 25 while the phone has requested them.
  * Some AA/Maps builds start 25 instead of 23 — both must be served.
+ *
+ * Also sends the battery level and the car's range on the standard fuel sensor (6) once the phone
+ * has asked for it: the real figures, without the start reserve taken off for Maps.
  */
 object Mg4EnergyReporter {
     private const val TAG = "MG4Link"
@@ -30,12 +35,24 @@ object Mg4EnergyReporter {
     private const val ARRIVAL_REFRESH_MS = 5_000L
     private var arrivalRefreshedAt = 0L
     private var arrivalLogged: Int? = null
+    private var forecastLogged: String? = null
+
+    private const val FUEL_SENSOR = 6
+
+    /** The standard fuel sensor: asked for by the phone, and what it was last sent (executor thread). */
+    @Volatile private var levelRequested = false
+    private var levelSent: VehicleSensors.Energy? = null
+    private var levelSentAt = 0L
 
     private val requestedTypes = ConcurrentHashMap.newKeySet<Int>()
     private val vemEverSent = AtomicBoolean(false)
     private val transportRef = AtomicReference<AapTransport?>(null)
     private var tickFuture: ScheduledFuture<*>? = null
     private var lastSentElapsed = 0L
+
+    /** The energy last sent to Maps (start reserve taken off), for the trips recorded. */
+    @Volatile var lastSentWh: Int? = null
+        private set
     private var lastSkipLogMs = 0L
     private const val SKIP_LOG_EVERY_MS = 30_000L
     private val executor = Executors.newSingleThreadScheduledExecutor { r ->
@@ -44,6 +61,12 @@ object Mg4EnergyReporter {
 
     @Synchronized
     fun bind(transport: AapTransport) {
+        // A new session's phone asks for the battery level sensor again: until it does, nothing is
+        // sent, even when the session before was never unbound (see unbind).
+        if (transportRef.get() !== transport) {
+            levelRequested = false
+            executor.execute { levelSent = null; levelSentAt = 0L }
+        }
         transportRef.set(transport)
         MapsModelTrip.reset()
         // App.onCreate starts the provider only if the profile was already unlocked; a process born
@@ -71,6 +94,8 @@ object Mg4EnergyReporter {
         transportRef.set(null)
         requestedTypes.clear()
         vemEverSent.set(false)
+        levelRequested = false
+        executor.execute { levelSent = null; levelSentAt = 0L }
         tickFuture?.cancel(false)
         tickFuture = null
     }
@@ -81,6 +106,29 @@ object Mg4EnergyReporter {
             AppLog.i("$TAG phone requested VEM sensor type=$type (active=$requestedTypes)")
             guarded("sensor start") { sendNow(force = true) }
         }
+        if (type == FUEL_SENSOR) {
+            levelRequested = true
+            AppLog.i("$TAG phone requested the battery level sensor (type=$FUEL_SENSOR)")
+            executor.execute { guarded("battery level") { sendLevel(force = true) } }
+        }
+    }
+
+    /**
+     * The battery level and range for the apps that read the car through Android Auto's Car App
+     * Library: at once when they change, else every [VehicleSensors.ENERGY_RESEND_MS].
+     */
+    private fun sendLevel(force: Boolean) {
+        if (!levelRequested) return
+        val transport = transportRef.get() ?: return
+        val snap = Mg4EnergyProvider.snapshot() ?: return
+        val energy = VehicleSensors.energy(snap.batteryPercent, snap.rangeKm) ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && !VehicleSensors.energyDue(energy, levelSent, now - levelSentAt)) return
+        if (!transport.send(SensorEvent(FUEL_SENSOR, VehicleSensors.energyBatch(energy)))) return
+        // One line per new figure, not per repeat.
+        if (energy != levelSent) AppLog.i("$TAG battery level tx ${energy.percent}% range ${energy.rangeKm}km (fuel sensor, for other apps)")
+        levelSent = energy
+        levelSentAt = now
     }
 
     /** For the debug overlay: the last model sent against the battery's real power. */
@@ -110,6 +158,7 @@ object Mg4EnergyReporter {
     private fun tick() {
         sampleDebugTrip()
         guarded("arrival") { refreshArrival() }
+        guarded("battery level") { sendLevel(force = false) }
         if (requestedTypes.isEmpty()) return
         val due = SystemClock.elapsedRealtime() - lastSentElapsed >= INTERVAL_MS
         if (due || !vemEverSent.get()) sendNow(force = !vemEverSent.get())
@@ -128,16 +177,25 @@ object Mg4EnergyReporter {
         val snap = Mg4EnergyProvider.snapshot() ?: return
         val model = lastModel?.takeIf { now - lastModelAt <= 2 * INTERVAL_MS }
             ?: buildModel(variant(snap), null).also { lastModel = it; lastModelAt = now }
+        DriveStart.heatPump = Mg4MapsEnergyModel.hasHeatPump(variant(snap))
         val reserveWh = DriveStart.reserveWh(now, meters / 1000f)
         com.andrerinas.openheadunit.hud.ArrivalBattery.onCar(model, reserveWh, now)
         // Figures only, never the place: logs are posted on GitHub.
+        MapsEnergyForecast.current(now)?.let { f ->
+            val line = MapsEnergyForecast.summary(f, snap.capacityWh)
+            if (line != forecastLogged) {
+                forecastLogged = line
+                AppLog.i("$TAG Maps forecast: $line (battery ${snap.currentWh}/${snap.capacityWh}Wh, reserve ${reserveWh}Wh)")
+            }
+        }
         val percent = com.andrerinas.openheadunit.hud.ArrivalBattery.percent(now, snap)
+        val maps = com.andrerinas.openheadunit.hud.ArrivalBattery.mapsPercent(now, snap.capacityWh) != null
         if (percent != null && percent != arrivalLogged) {
             arrivalLogged = percent
             val seconds = com.andrerinas.openheadunit.hud.ArrivalBattery.remainingSeconds(now)
-            AppLog.i("$TAG arrival $percent% at the next stop: ${meters / 1000} km in ${seconds?.div(60) ?: "?"} min, " +
+            AppLog.i("$TAG arrival $percent% at the next stop (${if (maps) "Maps" else "model"}): ${meters / 1000} km in ${seconds?.div(60) ?: "?"} min, " +
                 "battery ${"%.1f".format(snap.batteryPercent)}% ${snap.currentWh}/${snap.capacityWh}Wh, reserve ${reserveWh}Wh, " +
-                "model A=%.0fN C=%.3f temp=%s climate=%s".format(model.a, model.c, model.tempC ?: "-", model.climateOn ?: "-"))
+                "model A=%.0fN C=%.3f temp=%s climate=%s ac=%s".format(model.a, model.c, model.tempC ?: "-", model.climateOn ?: "-", model.acOn ?: "-"))
         }
     }
 
@@ -156,7 +214,8 @@ object Mg4EnergyReporter {
         val live = (outsideTemp ?: readOutsideTemp())?.takeIf { it in -40f..60f }
         heldTemp = Mg4MapsEnergyModel.heldTemp(heldTemp, live)
         val climate = runCatching { com.evsuite.hardware.saic.SaicClimate.powerOn() }.getOrNull()
-        return Mg4MapsEnergyModel.build(variant, heldTemp, climate)
+        val ac = runCatching { com.evsuite.hardware.saic.SaicClimate.acOn() }.getOrNull()
+        return Mg4MapsEnergyModel.build(variant, heldTemp, climate, acOn = ac)
     }
 
     private fun sendNow(force: Boolean) {
@@ -182,6 +241,7 @@ object Mg4EnergyReporter {
         lastModel = model
         lastModelAt = SystemClock.elapsedRealtime()
         // With the consumption model, the energy the start of a drive costs is set aside (#14).
+        DriveStart.heatPump = Mg4MapsEnergyModel.hasHeatPump(variant)
         val reserveWh = DriveStart.reserveWh(SystemClock.elapsedRealtime())
         val sentWh = StartReserve.sentWh(snap.currentWh, reserveWh)
         val encoded = VehicleEnergyModelEncoder.Snapshot(
@@ -211,6 +271,7 @@ object Mg4EnergyReporter {
 
         if (sentAny) {
             lastSentElapsed = SystemClock.elapsedRealtime()
+            lastSentWh = sentWh
             vemEverSent.set(true)
             AppLog.i(
                 "$TAG vem tx capacity=${snap.capacityWh}Wh current=${snap.currentWh}Wh " +

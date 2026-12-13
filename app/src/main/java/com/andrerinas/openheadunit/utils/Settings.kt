@@ -572,6 +572,19 @@ class Settings(private val context: Context, private val store: SharedPreference
         get() = prefs.getString("mg4-variant", com.andrerinas.openheadunit.vehicle.Mg4Variant.AUTO)!!
         set(value) { prefs.edit().putString("mg4-variant", value).apply() }
 
+    /**
+     * Minimum battery % Maps plans to arrive with at each charging stop, sent as the EV trip
+     * settings sensor (26). 0 leaves Google's own default.
+     */
+    var evMinChargerArrivalPercent: Int
+        get() = prefs.getInt("ev-min-charger-arrival-percent", 0).let { if (it in EV_MIN_CHARGER_RANGE) it else 0 }
+        set(value) { prefs.edit().putInt("ev-min-charger-arrival-percent", if (value in EV_MIN_CHARGER_RANGE) value else 0).apply() }
+
+    /** Battery % Maps aims for at the final destination (sensor 26), for new routes; 0 = Google's default. */
+    var evDestinationArrivalPercent: Int
+        get() = prefs.getInt("ev-destination-arrival-percent", 0).let { if (it in EV_DESTINATION_RANGE) it else 0 }
+        set(value) { prefs.edit().putInt("ev-destination-arrival-percent", if (value in EV_DESTINATION_RANGE) value else 0).apply() }
+
     /** Switch battery heating on before a charging stop on the route (off by default). */
     var batteryPreheatBeforeCharger: Boolean
         get() = prefs.getBoolean("battery-preheat-before-charger", false)
@@ -869,6 +882,18 @@ class Settings(private val context: Context, private val store: SharedPreference
         get() = prefs.getInt("media-volume-offset", 0)
         set(value) { prefs.edit().putInt("media-volume-offset", value).apply() }
 
+    /**
+     * Whether commands sent by other apps (ASSISTANT_COMMAND) are said to the phone's assistant.
+     * On by default, so apps already using it keep working; few drivers have such an app.
+     */
+    var appVoiceCommands: Boolean
+        get() = prefs.getBoolean("app-voice-commands", true)
+        set(value) { prefs.edit().putBoolean("app-voice-commands", value).apply() }
+
+    var assistantUsePico: Boolean
+        get() = prefs.getBoolean("assistant-use-pico", false)
+        set(value) { prefs.edit().putBoolean("assistant-use-pico", value).apply() }
+
     var assistantVolumeOffset: Int
         // v3: back to no boost by default. Prompts arrive near full scale, so any boost goes
         // through the limiter and degrades the voice; the car's volume makes it louder cleanly.
@@ -937,6 +962,10 @@ class Settings(private val context: Context, private val store: SharedPreference
     }
 
     companion object {
+        /** Accepted minimum arrival battery % at charging stops, typed by hand; 0 = Google's default. */
+        val EV_MIN_CHARGER_RANGE = 5..60
+        /** Accepted battery % aimed for at the destination, typed by hand; 0 = Google's default. */
+        val EV_DESTINATION_RANGE = 5..90
         const val MAP_TARGET_CLUSTER = 0
         const val MAP_TARGET_DASH = 1
         const val MAP_THEME_AUTO = 0

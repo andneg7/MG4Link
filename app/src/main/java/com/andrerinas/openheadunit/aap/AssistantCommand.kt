@@ -16,8 +16,8 @@ import java.util.Locale
  *
  * Android Auto has no message that lets the head unit hand text to the phone. What it does let the
  * head unit do is press the voice key and supply the microphone: MG4Link opens a voice session and,
- * instead of the car's microphone, sends the sentence spoken by the car's speech engine (Google's,
- * which the user installs from Aptoide, see [SpeechSynthesis]). Nothing is played in the car while the phone's
+ * instead of the car's microphone, sends the sentence spoken by the selected [SpeechSynthesis] engine.
+ * Nothing is played in the car while the phone's
  * mic is open for it (not even the assistant's beeps) and no audio focus is asked of the car, so
  * the music or the radio carries on; the steering wheel's voice key is ignored. Unless the caller
  * allows it, the assistant's answer and the guidance's first words are dropped too.
@@ -156,7 +156,9 @@ object AssistantCommand {
             synthesizing = false
             if (spoken == null) { finish("no synthesized speech"); return@Thread }
             pcm = normalize(SpeechSynthesis.Wav.toMono16(spoken.pcm, com.andrerinas.openheadunit.decoder.MicRecorder.SAMPLE_RATE))
-            AppLog.i("AssistantCommand: \"${spoken.text}\" (${spoken.language}, answer ${if (command.speakReply) "played" else "dropped"}) - opening the assistant")
+            // Never the sentence itself: it holds the destination, and the logs are shared in issues.
+            val kind = when { command.phrase != null -> "phrase"; command.label != null -> "place name"; else -> "coordinates" }
+            AppLog.i("AssistantCommand: $kind of ${spoken.text.length} characters (${spoken.language}, answer ${if (command.speakReply) "played" else "dropped"}) - opening the assistant")
             // From the key on: the phone asks for audio focus as it opens the assistant, before its mic.
             listening = true
             comm.sendKey(KeyEvent.KEYCODE_SEARCH, true, null, SOURCE)
@@ -258,6 +260,10 @@ object AssistantCommand {
     )
 
     fun handle(context: Context, intent: Intent) {
+        if (!App.provide(context).settings.appVoiceCommands) {
+            AppLog.i("AssistantCommand: app voice commands are off in Settings > Sound - ignored")
+            return
+        }
         val command = commandFrom(intent)
         if (!command.hasSomethingToSay) {
             AppLog.w("AssistantCommand: no phrase, label or valid coordinates - ignored")

@@ -48,9 +48,10 @@
         android:name="android.hardware.bluetooth"
         android:required="false" />
 
+    <!-- Any installed app that declares it follows the guidance (read-only; #104). The name the broadcast is sent with. -->
     <permission
-        android:name="com.andrerinas.openheadunit.permission.NAVIGATION_UPDATE"
-        android:protectionLevel="signature" />
+        android:name="com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE"
+        android:protectionLevel="normal" />
 
     <!-- Apps signed like MG4Link (platform key) reserve a strip at the side of Android Auto (#69). -->
     <permission

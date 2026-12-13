@@ -169,7 +169,7 @@ class DirectBootTest {
     }
 
     @Test
-    fun `a remembered phone's Bluetooth wakes the service for it before the unlock`() {
+    fun `a remembered phone's Bluetooth does not start USB-only projection before unlock`() {
         val mac = "00:11:22:33:44:55"
         Settings.syncAutoStartBtMacsToDeviceStorage(app, setOf(mac))
         Settings.syncAutoStartOnBootToDeviceStorage(app, true)
@@ -178,9 +178,7 @@ class DirectBootTest {
         assertNull(shadowOf(app).nextStartedService)
 
         AutoStartReceiver().onReceive(app, bluetoothConnected(mac))
-        val service = shadowOf(app).nextStartedService
-        assertEquals(AapService.ACTION_BT_AUTO_START, service.action)
-        assertEquals(mac, service.getStringExtra(AapService.EXTRA_MAC))
+        assertNull(shadowOf(app).nextStartedService)
     }
 
     @Test

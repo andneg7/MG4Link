@@ -1,14 +1,18 @@
 # MG4Link USB per MG4
 
-**2.3.1-usb.4 (2258)** · Variante per l’infotainment, non per il telefono. [English](#english)
+**2.3.1-usb.5 (2261)** · Variante per l’infotainment, non per il telefono. [English](#english)
 
 ## Cosa cambia
 
 - **Android Auto via USB**, con cavo dati oppure con un dongle compatibile. MG4Link non avvia più la proiezione dal Bluetooth dell’auto e non apre il server o l’hotspot per Android Auto wireless.
 - **Schermo intero all’avvio** di Android Auto, senza dover fare il gesto. La modifica si applica alla finestra di proiezione, non al launcher.
 - **Vivavoce Bluetooth e integrazione con Atlas mantenuti.** Il Wi‑Fi dell’auto per Internet resta separato da Android Auto.
-- **Atlas:** in **Display → Mappa aggiuntiva → Dove mostrarla** è disponibile **Altra app** anche senza MG4Dash. Ricollega il cavo o il dongle dopo aver cambiato la destinazione.
+- **Atlas:** in **Google Maps → Mappa aggiuntiva → Dove mostrarla** è disponibile **Altra app** anche senza MG4Dash. Ricollega il cavo o il dongle dopo aver cambiato la destinazione.
 - **OTA separato**: gli aggiornamenti arrivano solo dalle release USB del fork e si installano con conferma. Dalla 2257 puoi aggiornare via OTA; la 2256 richiede un primo aggiornamento manuale perché non ha il client attivo.
+
+## Base beta7
+
+Include le novità di [MG4Link 2.3.1-beta7](https://github.com/Skittle6938/MG4Link/releases/tag/v2.3.1-beta7): la destinazione ricevuta via comando vocale non finisce nei log, copie con lo stesso orario non sovrascrivono i viaggi e un errore di lettura della chiavetta lascia gli originali sull’auto. Include anche le modifiche intermedie a Google Maps, batteria e comandi vocali. La prova della nuova build su MG4 resta da fare.
 
 ## Come provarlo
 
@@ -20,7 +24,7 @@ USB e dongle confermati sulla MG4 **SWI68 R67** usata per la prova. Build e firm
 
 ## English
 
-**MG4Link USB 2.3.1-usb.4 (2258)** runs on the MG4 head unit. It starts Android Auto in fullscreen and accepts projection over USB only. Hands-free Bluetooth remains available. Select **Display → Extra map → Show the extra map → Other app** for the Atlas navigation tile. Updates come only from the fork’s USB release channel and require confirmation. 2257 can update over the air; 2256 needs one manual update to enable the updater.
+**MG4Link USB 2.3.1-usb.5 (2261)** runs on the MG4 head unit. It starts Android Auto in fullscreen and accepts projection over USB only. Hands-free Bluetooth remains available. Select **Google Maps → Extra map → Show the extra map → Other app** for the Atlas navigation tile. Updates come only from the fork’s USB release channel and require confirmation. 2257 can update over the air; 2256 needs one manual update to enable the updater.
 
 Use a data cable on the **front-left USB port**, or a compatible USB adapter. With an adapter, enable wireless Android Auto on the **phone**: the adapter still presents a wired USB connection to the head unit. The APK replaces the installed Android Auto/AllGo update rather than installing alongside it. Use **Uninstall updates** in system settings to restore the stock app.
 

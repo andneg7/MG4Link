@@ -1,6 +1,7 @@
 package com.andrerinas.openheadunit.vehicle
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartReserveTest {
@@ -17,7 +18,24 @@ class StartReserveTest {
 
     @Test
     fun `cooling costs less per degree than heating`() {
-        assertEquals(1_000, StartReserve.fullWh(climateOn = true, setC = 21f, cabinC = 35f, outsideC = 30f, packC = 30f))
+        assertEquals(510, StartReserve.fullWh(climateOn = true, setC = 21f, cabinC = 35f, outsideC = 30f, packC = 30f))
+    }
+
+    @Test
+    fun `a hot start covers what the road showed and stays under one point of a 51 kWh pack`() {
+        // #14, 2026-12-09: 125 km at 29 to 35 °C with the climate on, cabin and setpoint not readable.
+        // The car was at most 0.26 kWh above the steady model, after 5 km; 47.25 kWh were sent.
+        val reserve = StartReserve.fullWh(climateOn = true, setC = null, cabinC = null, outsideC = 30f, packC = null)
+        assertEquals(435, reserve)
+        assertTrue(reserve >= 260)
+        assertTrue(reserve * 100.0 / 47_250 < 1.0)
+    }
+
+    @Test
+    fun `with the air conditioning off the fan cools nothing, heating does not need it`() {
+        assertEquals(300, StartReserve.fullWh(climateOn = true, setC = null, cabinC = null, outsideC = 30f, packC = null, acOn = false))
+        assertEquals(435, StartReserve.fullWh(climateOn = true, setC = null, cabinC = null, outsideC = 30f, packC = null, acOn = true))
+        assertEquals(900, StartReserve.fullWh(climateOn = true, setC = 21f, cabinC = 13f, outsideC = 13f, packC = 15f, acOn = false))
     }
 
     @Test
@@ -45,6 +63,48 @@ class StartReserveTest {
         assertEquals(0, StartReserve.remainingWh(900, 15f, 3f))
         // Guidance started in a car that has been on for 20 minutes: nothing.
         assertEquals(0, StartReserve.remainingWh(900, 0f, 20f))
+    }
+
+    @Test
+    fun `without a heat pump the cabin costs half as much again to heat, nothing more to cool`() {
+        // 5 °C to 21 °C: 16 degrees at 75 Wh with a heat pump, at 112.5 Wh with a resistance; the cold pack apart.
+        assertEquals(1500, StartReserve.fullWh(true, null, null, 5f, null))
+        assertEquals(2100, StartReserve.fullWh(true, null, null, 5f, null, heatPump = false))
+        assertEquals(300, StartReserve.fullWh(false, null, null, 5f, null, heatPump = false))
+        assertEquals(StartReserve.fullWh(true, null, null, 30f, null), StartReserve.fullWh(true, null, null, 30f, null, heatPump = false))
+        assertEquals(1.5f, StartReserve.NO_HEAT_PUMP_FACTOR, 0f)
+    }
+
+    @Test
+    fun `switched on with a share of the reserve, that share is spent at the pace of the whole`() {
+        // Half of 900 Wh set aside: gone in half the distance or half the time.
+        assertEquals(450, StartReserve.remainingWh(900, 0f, 0f, share = 0.5f))
+        assertEquals(225, StartReserve.remainingWh(900, 3.75f, 1f, share = 0.5f))
+        assertEquals(225, StartReserve.remainingWh(900, 1f, 3.75f, share = 0.5f))
+        assertEquals(0, StartReserve.remainingWh(900, 7.5f, 1f, share = 0.5f))
+        assertEquals(0, StartReserve.remainingWh(900, 0f, 7.5f, share = 0.5f))
+        assertEquals(0.3f, StartReserve.leftShare(0.5f, 3f, 1f), 0.0001f)
+    }
+
+    @Test
+    fun `switched on again, the share follows the time the car was off in the last half hour`() {
+        // Out of 30 minutes of driving: nothing.
+        assertEquals(0f, StartReserve.shareAfterStop(leftShare = 0f, offMinutes = 0f, onMinutes = 30f), 0f)
+        // 15 minutes of driving a quarter of an hour ago: half.
+        assertEquals(0.5f, StartReserve.shareAfterStop(leftShare = 0f, offMinutes = 15f, onMinutes = 15f), 0f)
+        // A 5 minute trip a quarter of an hour ago, which spent a third of the reserve: five sixths.
+        assertEquals(0.8333f, StartReserve.shareAfterStop(leftShare = 0.6667f, offMinutes = 15f, onMinutes = 5f), 0.0001f)
+        // Off for half an hour: the whole again, whatever was left.
+        assertEquals(1f, StartReserve.shareAfterStop(leftShare = 0f, offMinutes = 30f, onMinutes = 0f), 0f)
+        assertEquals(30f, StartReserve.COLD_AGAIN_MIN, 0f)
+    }
+
+    @Test
+    fun `a stop gives back no more than its length, the whole reserve in half an hour`() {
+        // 15 minutes of driving and 3 minutes off: a tenth, not the half that the time off in the last 30 minutes allows.
+        assertEquals(0.1f, StartReserve.shareAfterStop(leftShare = 0f, offMinutes = 3f, onMinutes = 15f), 0.0001f)
+        // Switched off and on again at once: what was left, as if it had not been.
+        assertEquals(0.4f, StartReserve.shareAfterStop(leftShare = 0.4f, offMinutes = 0f, onMinutes = 9f), 0f)
     }
 
     @Test

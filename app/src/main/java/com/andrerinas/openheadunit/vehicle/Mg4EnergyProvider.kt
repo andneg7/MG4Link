@@ -7,6 +7,7 @@ import com.andrerinas.openheadunit.utils.AppLog
 import com.andrerinas.openheadunit.utils.Settings
 import com.evsuite.hardware.EVHardware
 import com.evsuite.hardware.FirmwareInfo
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -64,6 +65,8 @@ object Mg4EnergyProvider {
         }
         started = true
         executor.execute {
+            // Where the drive is kept, so that the app restarted on the road does not take it for a new one.
+            runCatching { DriveStart.store = DriveStartFile(File(context.applicationContext.filesDir, "drive_start")) }
             try {
                 EVHardware.init(context.applicationContext)
                 initialized = true
@@ -80,6 +83,7 @@ object Mg4EnergyProvider {
                     AppLog.i("$TAG SaicHub ready — refreshing SoC/range")
                     refresh()
                 }
+                runCatching { SharedBattery.sync(context.applicationContext) }
                 primeFirstReading()
             } catch (error: Throwable) {
                 AppLog.e("$TAG EVHardware init failed; EV energy disabled: ${error.message}")
@@ -163,11 +167,16 @@ object Mg4EnergyProvider {
             if (dashCheckedAt == 0L || now - dashCheckedAt >= DASH_CHECK_MS) {
                 dashCheckedAt = now
                 dashMeasures = Mg4DashBattery.read(ctx)?.measuredKwh != null
+                // A battery chosen by hand in MG4 Dash meanwhile becomes this app's choice too.
+                runCatching { SharedBattery.sync(ctx) }
             }
-            val recording = TripRecorder.isActive(ctx)
+            // Every drive while the option is on; Maps' forecasts need its range from MG4Link.
+            val recording = App.provide(ctx).settings.let { it.tripRecording && it.batteryForGoogleMaps }
             val r = EVHardware.getCapacityReading()
             // Also when MG4 Dash measures (its value is the one used): both are in the log, to compare.
             BatteryCapacityMeter.reading(ctx, r.powerW, r.percent, r.precisePercent, r.plugged, now)
+            // Its own guard: a failure there never stops the capacity meter.
+            runCatching { SharedBattery.onReading(ctx, r, now) }
             if (recording) TripRecorder.tick(ctx, r, now)
         }
     }

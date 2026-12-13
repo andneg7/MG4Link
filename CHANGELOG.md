@@ -1,3 +1,66 @@
+# MG4Link USB 2.3.1-usb.5
+
+- Upstream 2.3.1-beta7, including navigation-log privacy and safer trip export.
+- USB/AOA only, Atlas extra map under Google Maps, immersive projection and USB-only update channel retained.
+
+# MG4Link 2.3.1-beta7
+
+Test version for 2.3.1. Changes since beta6:
+
+- Logs: a voice command sent by another app (MG4 Dash sending a destination) no longer writes the destination into the logs.
+- Trips on the USB stick: a trip copied in the same hour as an earlier one no longer replaces it, and pulling the stick out during the copy leaves the trips on the car.
+
+# MG4Link 2.3.1-beta6
+
+Test version for 2.3.1. Changes since beta5:
+
+- Settings windows (battery margins, capacity, battery health, ABRP): the value you type is now readable (white instead of black on dark blue), and titles, fields and buttons are much bigger.
+- Sound: the voice for app commands has its own section at the bottom of the tab, shown with Advanced options only. A new Off choice ignores the commands sent by other apps and hides the Google voice and Pico TTS rows. Most drivers don't need it.
+- Google Maps: with Settings for each phone on, the minimum battery at chargers and the battery aimed for at the destination are kept for each phone. Choose the phone at the top of the Google Maps tab.
+
+# MG4Link 2.3.1-beta5
+
+Fixes on top of [2.3.1-beta4](https://github.com/Skittle6938/MG4Link/releases/tag/v2.3.1-beta4), found by two reviews of it:
+
+- **Logs:** navigation messages MG4Link does not decode yet, such as the route Maps sends, are no longer written to the logs, only their kind and size. The battery preheat no longer writes the next stop's name and address either, only whether it looks like a charger or a service area. Logs are often shared in issues.
+- **Battery preheat:** a charger you add yourself as a stop starts it too, even when Maps plans no charge there.
+- **Phones that refuse the newer protocol:** if a phone does not accept the Android Auto protocol version MG4Link now asks for, the next connection asks for the previous one instead of failing every time.
+- **Arrival battery:** a forecast Maps sends without an energy figure is ignored instead of showing 0 %.
+- **Charging margins:** typing 0 now means *Automatic*, like an empty field.
+
+Everything else is as in 2.3.1-beta4.
+
+# MG4Link 2.3.1-beta4
+
+- **Google Maps' own battery forecast:** MG4Link now speaks a newer version of the Android Auto protocol, so Maps sends its battery forecast for the destination and each charging stop while it guides. The battery at arrival (extra map, MG4 Dash) now shows Maps' own figure when there is one.
+- **Your charging margins in Maps:** a new *Google Maps* tab in the settings lets you type the minimum battery you want when arriving at each charger (5 to 60 %) and the battery you want left at your destination (5 to 90 %). Maps plans its charging stops with them instead of Google's defaults. The charger minimum applies at once to the route under way, the destination target from the next route. *Automatic* keeps Google's choice.
+- **Google Maps tab:** range in Maps, the two margins, trip recording, battery preheat and the extra map are now grouped there, out of the *Car* and *Display* tabs.
+- **Trip recording is automatic (#14):** once the option is on, every drive is recorded and kept only when it can check Maps' forecast: guided by Maps to where you stop, at least 10 km and 8 % of battery from Maps' first forecast, no charging on the way. No buttons and nothing to type any more.
+- **Battery preheat (#87):** it follows Maps' charging plan and also starts when your final destination is a charger (by its network name, or a service area reached under 40 %).
+- **Extra map:** a new size always reconnects Android Auto, as Android Auto keeps the map size for the whole connection.
+- **Other Android Auto apps:** the battery level and the car's range are offered on Android Auto's standard fuel sensor, read by apps built on the Car App Library (`CarInfo`).
+- **Guidance for other apps (#104):** the `NAVIGATION_UPDATE` broadcast reaches any app on the head unit that declares its permission, whatever its signature.
+
+# MG4Link 2.3.1-beta3
+
+- **Google Maps' battery forecast in hot weather (#14):** Maps was far too pessimistic above 25 °C. The energy set aside at the start for cooling is lower, tyres roll a little easier when warm, and the A/C only counts while it is really on (its state is now read from the car; before, it answered on no MG4).
+- **Start reserve after a short stop (#14):** the energy set aside when the car is switched on now follows how long the car was on in the last 30 minutes. After 30 minutes of driving nothing is set aside again, after 15 minutes half, and a short stop gives back only a little. A restart of the head unit on the road no longer counts as a new start.
+- **Heating without a heat pump (#14):** Standard and Comfort heat with a resistance, so they set 1.5 times more aside to heat the cabin at the start. Other versions are unchanged.
+- **Temperatures at the start:** when the car had not answered yet as MG4Link started, the reserve was worked out without the outside temperature. It is now asked again until the car answers.
+- **Guidance for other apps (#104):** the `NAVIGATION_UPDATE` broadcast is now sent with a permission MG4Link really declares, so platform-signed apps other than MG4 Dash can receive it. The name is the one in the README.
+- **Voice commands from other apps (#100):** when the voice engine refuses the first command because it was not running yet, MG4Link asks it once more before giving up, and the log says at which step it failed.
+- **Follow-up of the energy estimate:** the figures, decisions and trips behind the forecast are in `docs/ENERGY_ESTIMATE.md`.
+
+This beta also brings everything from 2.3.1-beta2, which was online only for a few minutes: the choice of voice for app commands with Pico TTS as an optional app (#100), the battery recognised by its voltage and shared with MG4 Dash, the signature check of updates (#61), roundabouts when driving on the left (#74) and the clean-up of unused settings.
+
+# MG4Link 2.3.1-beta2
+
+- **Voice for app commands (#100):** choose it in *Settings, Sound, Voice*: Google's voice (recommended) or Pico TTS. Pico TTS is now a separate optional app: its *Install* button downloads it from MG4Link's GitHub releases (5 MB). Google's voice still comes from Aptoide or another store, and a copy already on the car works too. When the chosen voice is not installed, MG4Link uses the other one.
+- **Battery told by its voltage, shared with MG4 Dash:** MG4Link now recognises the 51, 64 or 77 kWh battery from the pack voltage at rest, with the same rule as MG4 Dash, once per car. The two apps share it: a battery chosen by hand in one is taken over by the other. Sharing needs MG4 Dash 1.9.2-beta2 or later.
+- **Updates (#61):** an update is installed only when it is signed with the same certificate as the installed MG4Link.
+- **Roundabouts when driving on the left (#74):** a roundabout the phone announces in two steps (enter, then exit) now gets its direction too, so MG4 Dash's navigation card draws the exit on the correct side.
+- **Clean-up:** 29 settings no screen could change since 2.2 are gone, with code that was never reached. Nothing should look different: please report anything that does.
+
 # MG4Link 2.3.1-beta1
 
 - **Voice commands for other apps (#100):** they work again. The sentence now starts after the assistant's listening beep, and only Google's voice is used: the assistant often didn't understand Pico TTS. MG4Link no longer ships Pico TTS (the APK goes from 15.7 to 10.9 MB) and removes the copy it installed. Install "Speech Recognition & Synthesis" from Aptoide: *Settings, Sound, Google voice* opens its page.
