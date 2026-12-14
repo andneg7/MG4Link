@@ -1,0 +1,128 @@
+name: Publish MG4Link USB 2266
+on:
+  push:
+    branches: [mg4link-usb]
+    paths: ['.github/workflows/publish-usb-2266.yml']
+
+permissions: {}
+concurrency:
+  group: mg4link-usb-2266
+  cancel-in-progress: false
+
+jobs:
+  withdraw:
+    if: github.repository == 'andneg7/MG4Link' && github.ref == 'refs/heads/mg4link-usb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Remove faulty USB.6 from the public OTA listing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          path=repos/andneg7/MG4Link/releases/482201166
+          gh api "$path" | jq -e '.tag_name == "v2.3.1-usb.6" and .target_commitish == "c740e968512747e511ff262f84fe5a947c21051c" and .immutable == false'
+          gh api --method PATCH "$path" -F draft=true -f make_latest=false | jq -e '.id == 482201166 and .draft == true'
+          gh api repos/andneg7/MG4Link/releases/tags/v2.3.1-usb.5 | jq -e '.draft == false and .prerelease == false'
+
+  build:
+    if: github.repository == 'andneg7/MG4Link' && github.ref == 'refs/heads/mg4link-usb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      MG4LINK_RELEASE: '1'
+      VERSION: 2.3.1-usb.7
+      TAG: v2.3.1-usb.7
+      APK: MG4Link_2.3.1-usb.7.apk
+    steps:
+      - name: Check out USB release source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: b03bb3b053de14c4cc6150f31c1b693c4b34e63c
+      - name: Validate version and select Java 21
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "b03bb3b053de14c4cc6150f31c1b693c4b34e63c"
+          test "$(git rev-parse HEAD^{tree})" = "83b662cb5dd20ccb608e3b78dbe1d7d12ea47571"
+          grep -Eq '^ *versionCode = 2266$' app/build.gradle.kts
+          grep -Fx '        versionName = "2.3.1-usb.7"' app/build.gradle.kts
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager 'platforms;android-34'
+          bash scripts/ci_android_sdk.sh
+      - name: Check and build the USB release
+        shell: bash
+        run: |
+          python3 scripts/check_usb_variant.py
+          python3 scripts/check_localization.py
+          # Maven Central returned 429 on the GitHub runner. Use Google's mirror
+          # of the same Central artifacts without changing project sources.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/usb-central-mirror.gradle" <<'GRADLE'
+          def useCentralMirror = { repos ->
+              repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repo ->
+                  if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                      repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          gradle.beforeSettings { s ->
+              useCentralMirror(s.pluginManagement.repositories)
+              useCentralMirror(s.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { p ->
+              useCentralMirror(p.buildscript.repositories)
+          }
+          GRADLE
+          export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2/"
+          ./gradlew :app:testCarDebugUnitTest --tests '*UsbLinkResetPolicyTest' --tests '*UsbBounceGuardTest' --tests '*UsbVideoFallbackTest' --tests '*OtaUrlsTest' --tests '*OtaReleaseFetcherTest' --tests '*TripMovePropertyTest'
+          ./gradlew :app:assembleCarRelease
+          bash scripts/sign_car_apk.sh "$VERSION"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --min-sdk-version 28 --print-certs "$APK" | tee /tmp/mg4link-usb-certificate.txt
+          grep -F 'certificate SHA-256 digest: c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8' /tmp/mg4link-usb-certificate.txt
+          sha256sum -c "$APK.sha256"
+      - name: Store verified release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mg4link-usb-2266
+          path: |
+            MG4Link_2.3.1-usb.7.apk
+            MG4Link_2.3.1-usb.7.apk.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: [withdraw, build]
+    if: github.repository == 'andneg7/MG4Link' && github.ref == 'refs/heads/mg4link-usb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: 2.3.1-usb.7
+      TAG: v2.3.1-usb.7
+      APK: MG4Link_2.3.1-usb.7.apk
+    steps:
+      - name: Get the verified APK and checksum
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mg4link-usb-2266
+      - name: Publish only to the USB OTA channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          sha256sum -c "$APK.sha256"
+          gh release create "$TAG" "$APK" "$APK.sha256" --repo andneg7/MG4Link --target "b03bb3b053de14c4cc6150f31c1b693c4b34e63c" --latest=false --title "MG4Link USB $VERSION (2266)" --notes 'Ripristino del codice della USB.5 (2261). Cambiano solo gli identificativi di versione: USB.7 (2266) permette di aggiornare via OTA anche a chi aveva installato la USB.6. Android Auto solo USB. Nessuna novità della USB.6.'
