@@ -51,6 +51,26 @@ jobs:
         run: |
           python3 scripts/check_usb_variant.py
           python3 scripts/check_localization.py
+          # Maven Central returned 429 on the GitHub runner. Use Google's mirror
+          # of the same Central artifacts without changing project sources.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/usb-central-mirror.gradle" <<'GRADLE'
+          def useCentralMirror = { repos ->
+              repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repo ->
+                  if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                      repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          gradle.beforeSettings { s ->
+              useCentralMirror(s.pluginManagement.repositories)
+              useCentralMirror(s.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { p ->
+              useCentralMirror(p.buildscript.repositories)
+          }
+          GRADLE
+          export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2/"
           ./gradlew :app:testCarDebugUnitTest --tests '*UsbLinkResetPolicyTest' --tests '*UsbBounceGuardTest' --tests '*UsbVideoFallbackTest' --tests '*OtaUrlsTest' --tests '*OtaReleaseFetcherTest' --tests '*TripMovePropertyTest'
           ./gradlew :app:assembleCarRelease
           bash scripts/sign_car_apk.sh "$VERSION"
