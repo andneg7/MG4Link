@@ -1,30 +1,7 @@
-# MG4Link USB 2.3.1-usb.6 (2265)
+# MG4Link USB 2.3.1-usb.5
 
-- Upstream 2.3.1-beta11, including the beta8–beta11 navigation, consumption learning and standard odometer updates.
-- USB/AOA only, Atlas extra map under Google Maps, immersive projection and separate USB update channel retained.
-
-# MG4Link 2.3.1-beta11
-
-- New *Faded edges on the cluster* setting (advanced, on by default): turn it off for a sharp edge with rounded corners on the extra map and the advanced guidance, like the main map (#108).
-- The odometer now goes on Android Auto's standard channel, so apps that read the car's mileage, such as ABRP, get it with the battery level and range (#110).
-
-# MG4Link 2.3.1-beta10
-
-- New *Consumption learning* option in the Google Maps tab (advanced settings), off by default. On each guided trip it compares Google Maps' battery forecast with the battery really used, in town, on the road and on the motorway, and corrects the model MG4Link sends to Maps: rolling resistance, cold, air drag, heating, A/C and the start reserve. The first five trips are only observed; then Maps gets the corrections with a 2 % margin (0 to 5 %) instead of today's 5 %. On fast roads the air drag also follows your own pace against Google's. The section shows what was learned and how close Maps' forecasts came, and can freeze or reset it.
-- *Share the learning* exports it as text and a QR code to post on GitHub, with no personal data: firmware, car version, battery and its health, country and month, the corrections with the distance and temperatures behind them. From many cars, each MG4 version can get a better starting model.
-- Advanced guidance on the extra map now sits on black with rounded corners and an edge fade, so the car's own guidance no longer shows through it (#108).
-- Recorded trips are saved every minute instead of every 30 s, and when the car switches off.
-
-# MG4Link 2.3.1-beta9
-
-- Android Auto no longer shows its own Exit arrow at the top left of the screen (#105). It came with 2.3.1-beta4 and tapping it ended the session.
-- The firmware warning now also covers SWI69 R21 and SWI132 R29, which cannot run wireless Android Auto: ask your dealer for SWI69 R45 or SWI132 R43.
-- Clearer texts: the tutorial shows the four gestures, the tips point to the Google Maps tab, logs are on by default in betas only, the phone settings include Google Maps, the update dialog names *Receive betas*, and *Battery at arrival* says Google Maps' own forecast comes first.
-
-# MG4Link 2.3.1-beta8
-
-- Google Maps' planned stops are now sent to other apps (such as MG4 Dash) with the navigation: each leg's time and distance, the battery on arrival and, at a planned charge, the battery to leave with and the charging time.
-- New option *Advanced guidance on the cluster* (Settings > Google Maps), off by default, only on cars whose instrument cluster can show a picture (not the MG4 Standard): the next turn, Maps' next charging stop and the destination, in place of the car's arrows. It replaces the extra map on the cluster.
+- Upstream 2.3.1-beta7, including navigation-log privacy and safer trip export.
+- USB/AOA only, Atlas extra map under Google Maps, immersive projection and USB-only update channel retained.
 
 # MG4Link 2.3.1-beta7
 

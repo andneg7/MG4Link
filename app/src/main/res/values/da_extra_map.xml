@@ -14,15 +14,5 @@
     <string name="dset_cluster_map_size">Extra map size</string>
     <string name="dset_cluster_map_size_summary">Lower: smaller panels and text, more map in view. 120 and 160 dpi are the sharpest. Set apart for the cluster and for the other app. From the next connection.</string>
     <string name="dset_cluster_arrival">Battery at arrival</string>
-    <string name="dset_cluster_arrival_summary">Adds to the extra map the battery expected at the next stop: Google Maps\' own forecast when Maps has sent one, otherwise MG4Link\'s estimate from the consumption model it sends Maps.</string>
-    <string name="dset_cluster_guidance">Advanced guidance on the cluster</string>
-    <string name="dset_cluster_guidance_summary">In place of the car\'s arrows: the next turn, Maps\' next charging stop with its batteries and times, and the destination. Not with the extra map on the cluster.</string>
-    <string name="cluster_guidance_destination">Destination</string>
-    <string name="cluster_guidance_charge">charge %s</string>
-    <plurals name="cluster_guidance_more_stops">
-        <item quantity="one">%d more stop</item>
-        <item quantity="other">%d more stops</item>
-    </plurals>
-    <string name="dset_cluster_edge_fade">Faded edges on the cluster</string>
-    <string name="dset_cluster_edge_fade_summary">The extra map and the advanced guidance fade into the cluster\'s background. Off: a sharp edge with rounded corners, like the main map.</string>
+    <string name="dset_cluster_arrival_summary">Adds to the extra map an estimate of the battery left at the next stop. MG4Link works it out with the consumption model it sends Google Maps, at the trip\'s average speed, so it can differ a little from Maps\' figure, which follows the speed and climbs of each stretch.</string>
 </resources>

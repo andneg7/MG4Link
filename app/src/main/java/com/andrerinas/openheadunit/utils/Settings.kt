@@ -268,19 +268,6 @@ class Settings(private val context: Context, private val store: SharedPreference
         set(value) { prefs.edit().putBoolean("trip-recording", value).apply() }
 
     /**
-     * The consumption learning (vehicle/ConsumptionLearning): Maps' forecasts on guided trips against
-     * the battery really used correct the model sent to Maps. One for the car, whichever phone.
-     */
-    var consumptionLearning: Boolean
-        get() = prefs.getBoolean("consumption-learning", false)
-        set(value) { prefs.edit().putBoolean("consumption-learning", value).apply() }
-
-    /** The consumption learning's safety margin on everything it sends, % (0 to 5). */
-    var consumptionMarginPercent: Int
-        get() = prefs.getInt("consumption-margin-percent", CONSUMPTION_MARGIN_DEFAULT).coerceIn(0, CONSUMPTION_MARGIN_MAX)
-        set(value) { prefs.edit().putInt("consumption-margin-percent", value.coerceIn(0, CONSUMPTION_MARGIN_MAX)).apply() }
-
-    /**
      * Live figures of the Maps energy model over the projection (vehicle/MapsModelTrip): a test aid
      * that only the test mode showed, off since the test mode left Settings (2 Dec 2026).
      */
@@ -390,14 +377,6 @@ class Settings(private val context: Context, private val store: SharedPreference
             // A phone's own Start with the car counts only with the option on.
             syncAutoStartOnBootToDeviceStorage(context, startsWithCar(context))
         }
-
-    /**
-     * The edges of the map and of the advanced guidance on the cluster fade into its background;
-     * off, a sharp edge with the rounded corners (#108). On by default.
-     */
-    var clusterEdgeFade: Boolean
-        get() = prefs.getBoolean(KEY_CLUSTER_EDGE_FADE, true)
-        set(value) { prefs.edit().putBoolean(KEY_CLUSTER_EDGE_FADE, value).apply() }
 
     /** MG4Link's battery-at-arrival estimate over the cluster map (#86); off by default. */
     var clusterArrivalBattery: Boolean
@@ -911,15 +890,6 @@ class Settings(private val context: Context, private val store: SharedPreference
         get() = prefs.getBoolean("app-voice-commands", true)
         set(value) { prefs.edit().putBoolean("app-voice-commands", value).apply() }
 
-    /**
-     * The advanced guidance on the instrument cluster, in place of the car's own arrows: the next
-     * manoeuvre, Maps' next charge and the destination (ClusterGuidanceOverlay). Off by default;
-     * never with the extra map on the cluster (the settings screen keeps them apart).
-     */
-    var clusterAdvancedGuidance: Boolean
-        get() = prefs.getBoolean("cluster-advanced-guidance", false)
-        set(value) { prefs.edit().putBoolean("cluster-advanced-guidance", value).apply() }
-
     var assistantUsePico: Boolean
         get() = prefs.getBoolean("assistant-use-pico", false)
         set(value) { prefs.edit().putBoolean("assistant-use-pico", value).apply() }
@@ -996,9 +966,6 @@ class Settings(private val context: Context, private val store: SharedPreference
         val EV_MIN_CHARGER_RANGE = 5..60
         /** Accepted battery % aimed for at the destination, typed by hand; 0 = Google's default. */
         val EV_DESTINATION_RANGE = 5..90
-        /** The consumption learning's safety margin, %: in place of the base model's own 5 %. */
-        const val CONSUMPTION_MARGIN_DEFAULT = 2
-        const val CONSUMPTION_MARGIN_MAX = 5
         const val MAP_TARGET_CLUSTER = 0
         const val MAP_TARGET_DASH = 1
         const val MAP_THEME_AUTO = 0
@@ -1043,8 +1010,6 @@ class Settings(private val context: Context, private val store: SharedPreference
         const val KEY_DPI_PIXEL_DENSITY = "dpi-pixel-density-allgo"
         /** Display settings kept for each phone (#90), see PhoneProfiles. */
         const val KEY_PHONE_PROFILES = "phone-profiles"
-        /** A new key: the one of the temporary 2.2.8 option ("cluster-edge-fade") may still hold false. */
-        const val KEY_CLUSTER_EDGE_FADE = "cluster-fade-edges"
 
         /** Persist whether log capture should be active across restarts. */
         const val KEY_LOG_CAPTURE_ENABLED = "log-capture-enabled-v2"

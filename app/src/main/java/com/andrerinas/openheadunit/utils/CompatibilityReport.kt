@@ -62,51 +62,32 @@ object CompatibilityReport {
         dialog(context, build(context)).show()
     }
 
-    /**
-     * [shown] beside its QR code, with Copy and Share. Also for other texts to post on GitHub: their
-     * [title], the [text] the QR code, Copy and Share carry (by default the one shown), the message
-     * once [copied], and a QR code [qrDp] wide drawn sharp (whole pixels per module, unscaled) for
-     * a long text, whose modules would be too small and blurred at the usual size.
-     */
-    fun dialog(
-        context: Context, shown: String, title: Int = R.string.compat_report_title, text: String = shown,
-        copied: Int = R.string.compat_report_copied, qrDp: Int? = null,
-    ): androidx.appcompat.app.AlertDialog {
+    fun dialog(context: Context, report: String): androidx.appcompat.app.AlertDialog {
         val view = LayoutInflater.from(context).inflate(R.layout.dialog_compat_report, null)
-        view.findViewById<TextView>(R.id.tv_report_text).text = shown
-        val image = view.findViewById<ImageView>(R.id.img_report_qr)
-        if (qrDp == null) {
-            QrCodeGenerator.generateQrCode(text, 600)?.let { image.setImageBitmap(it) }
-        } else {
-            val side = Math.round(qrDp * context.resources.displayMetrics.density)
-            val frame = image.parent as android.view.View
-            frame.layoutParams = frame.layoutParams.apply { width = side; height = side }
-            view.findViewById<TextView>(R.id.tv_report_hint).let { it.layoutParams = it.layoutParams.apply { width = side } }
-            QrCodeGenerator.crisp(text, side - frame.paddingLeft - frame.paddingRight)?.let {
-                image.scaleType = ImageView.ScaleType.CENTER
-                image.setImageBitmap(it)
-            }
+        view.findViewById<TextView>(R.id.tv_report_text).text = report
+        QrCodeGenerator.generateQrCode(report, 600)?.let {
+            view.findViewById<ImageView>(R.id.img_report_qr).setImageBitmap(it)
         }
         return MaterialAlertDialogBuilder(context, R.style.DarkAlertDialog)
-            .setTitle(title)
+            .setTitle(R.string.compat_report_title)
             .setView(view)
-            .setPositiveButton(R.string.compat_report_copy) { _, _ -> copy(context, text, copied) }
-            .setNeutralButton(R.string.compat_report_share) { _, _ -> share(context, text, copied) }
+            .setPositiveButton(R.string.compat_report_copy) { _, _ -> copy(context, report) }
+            .setNeutralButton(R.string.compat_report_share) { _, _ -> share(context, report) }
             .setNegativeButton(R.string.close, null)
             .create()
     }
 
-    private fun copy(context: Context, text: String, copied: Int) {
+    private fun copy(context: Context, report: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText("MG4Link", text))
-        Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
+        clipboard.setPrimaryClip(ClipData.newPlainText("MG4Link compatibility report", report))
+        Toast.makeText(context, R.string.compat_report_copied, Toast.LENGTH_SHORT).show()
     }
 
-    private fun share(context: Context, text: String, copied: Int) {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    private fun share(context: Context, report: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
         runCatching {
             context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.onFailure { copy(context, text, copied) }
+        }.onFailure { copy(context, report) }
     }
 
     private fun integration(context: Context): String {
@@ -191,7 +172,7 @@ object CompatibilityReport {
         Settings.Resolution.values().firstOrNull { it.id == id }?.resName ?: "id$id"
 
     @SuppressLint("PrivateApi")
-    internal fun prop(name: String): String? = runCatching {
+    private fun prop(name: String): String? = runCatching {
         Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
             .invoke(null, name) as String
     }.getOrNull()?.takeIf { it.isNotBlank() }
