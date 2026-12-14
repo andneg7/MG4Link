@@ -159,6 +159,10 @@ class AapService : Service(), UsbReceiver.Listener {
             App.provide(this).settings.let { it.extraMap && it.mapTarget == com.andrerinas.openheadunit.utils.Settings.MAP_TARGET_CLUSTER }
         }
     }
+    /** The advanced guidance on the cluster's navigation page, when chosen. */
+    private val clusterGuidance by lazy {
+        com.andrerinas.openheadunit.hud.ClusterGuidanceOverlay(this) { com.andrerinas.openheadunit.hud.ClusterGuidance.on(App.provide(this).settings) }
+    }
     private val clusterMedia by lazy {
         com.andrerinas.openheadunit.hud.ClusterMediaOverlay(this) { App.provide(this).settings.clusterMedia }
     }
@@ -726,6 +730,8 @@ class AapService : Service(), UsbReceiver.Listener {
                     AppLog.i("WakeDetect: SHUTDOWN (system shutting down, not hibernating)")
                     // The stop is timed from here for the start reserve of the next drive.
                     com.andrerinas.openheadunit.vehicle.DriveStart.carGoingOff()
+                    // The trip under way is written now: the next boot ends it with nothing lost.
+                    runCatching { com.andrerinas.openheadunit.vehicle.TripRecorder.onShutdown(context) }
                     tearDownBeforeShutdown { goAsync() }
                 }
                 else -> {
@@ -929,6 +935,7 @@ class AapService : Service(), UsbReceiver.Listener {
                         sessionTransportStartedAtMs = SystemClock.elapsedRealtime()
                         SessionState.publish(this@AapService, true, commManager.isWirelessSession)
                         clusterMap.start()
+                        clusterGuidance.start()
                         sendVehicleSensors()
                         musicRecoveryDone = false
                         musicRecoveryJob?.cancel()
@@ -977,6 +984,7 @@ class AapService : Service(), UsbReceiver.Listener {
                         vehicleSensorsJob?.cancel()
                         clusterMedia.clear()
                         clusterMap.stop()
+                        clusterGuidance.stop()
                         com.andrerinas.openheadunit.connection.UsbWifiClient.onSessionEnded(this@AapService)
                         if (hasEverConnected || connectedSinceLastDisconnect) {
                             connectedSinceLastDisconnect = false
@@ -1888,6 +1896,7 @@ class AapService : Service(), UsbReceiver.Listener {
         isDestroying = true
         clusterMedia.close()
         clusterMap.close()
+        clusterGuidance.close()
         mediaMetadataDecodeJob?.cancel()
         cachedAaAlbumArtBitmap = null
         mediaNotification.cancel()
