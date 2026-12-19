@@ -2,6 +2,7 @@ package com.andrerinas.openheadunit.vehicle
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -48,13 +49,16 @@ class TripLogTest {
     }
 
     @Test
-    fun `only a long enough trip with a real drop is representative`() {
+    fun `a trip long enough or with a real drop is representative`() {
         val good = trip().apply { tick(3600f, 20f, 1000f, 72f, 10f, false, null) }
         assertEquals(true, good.isRepresentative)
-        val short = trip().apply { tick(700f, 20f, 1000f, 60f, 10f, false, null) }
-        assertEquals(false, short.isRepresentative)
-        val smallDrop = trip().apply { tick(3600f, 50f, 1000f, 77f, 10f, false, null) }
-        assertEquals(false, smallDrop.isRepresentative)
+        // 10 km or 8 % is enough, either one.
+        val shortBigDrop = trip().apply { tick(700f, 20f, 1000f, 60f, 10f, false, null) }
+        assertEquals(true, shortBigDrop.isRepresentative)
+        val longSmallDrop = trip().apply { tick(3600f, 50f, 1000f, 77f, 10f, false, null) }
+        assertEquals(true, longSmallDrop.isRepresentative)
+        val neither = trip().apply { tick(700f, 20f, 1000f, 77f, 10f, false, null) }
+        assertEquals(false, neither.isRepresentative)
     }
 
     @Test
@@ -140,7 +144,7 @@ class TripLogTest {
         assertEquals(listOf(600.0, 10.0, 78.5, 12_055.0, 19.6, 9_306.0, 85.9, 14_269.0, 1.0), back.mapsForecasts[0].take(TripLog.BASE_FIELDS))
         // For the consumption learning: the battery's net energy, v² x km, time moving, then what Maps had been sent.
         assertEquals(TripLog.FORECAST_FIELDS.size, back.mapsForecasts[0].size)
-        assertEquals(listOf(500.0, 2_777.8, 600.0, 0.0, 0.0, 500.0, 170.0, 0.4512, 7_000.0, 10.0, 1_490.0, 1.05),
+        assertEquals(listOf(500.0, 2_777.8, 600.0, 0.0, 0.0, 500.0, 170.0, 0.4512, 7_000.0, 10.0, 1_490.0, 1.05, 0.0, -1.0),
             back.mapsForecasts[0].drop(TripLog.BASE_FIELDS))
         assertEquals(-1.0, back.mapsForecasts[1][2], 0.0)
         assertEquals(-1.0, back.mapsForecasts[1][3], 0.0)
@@ -154,6 +158,26 @@ class TripLogTest {
         assertEquals(42, back.mapsArrivalPercent)
         // None sent: no list in the file.
         assertEquals(false, trip().toJson().has("mapsForecasts"))
+    }
+
+    @Test
+    fun `MG4Link's own forecasts are kept apart from Maps' and never taken for them`() {
+        val t = autoTrip()
+        t.tick(600f, 60f, 3_000f, 79f, 10f, false, null)
+        t.addOwnForecast(78.5f, 12_055, 19_599, 1_490, 9_306, TripLog.Sent(500, 170.04f, 0.45123f, 7_000, 10f, 1f), rawWh = 9_650)
+        val back = TripLog.fromJson(JSONObject(t.toJson().toString()))
+        val row = back.mapsForecasts.single()
+        assertEquals(true, back.isOwn(row))
+        // The next stop is where it ends: the same distance and energy at both.
+        assertEquals(listOf(600.0, 10.0, 78.5, 12_055.0, 19.6, 9_306.0, 19.6, 9_306.0, 0.0), row.take(TripLog.BASE_FIELDS))
+        assertEquals(1_490.0, row[TripLog.F_NEXT_S], 0.0)
+        // And the same without the other apps' learning.
+        assertEquals(9_650.0, row[TripLog.F_RAW_WH], 0.0)
+        // Not Maps' forecast: the trip has none, for the trips shared and the arrival figure.
+        assertNull(back.mapsArrival())
+        assertEquals("no Maps forecast", back.rejection())
+        // A row from before the field: Maps'.
+        assertEquals(false, back.isOwn(row.copyOf(TripLog.F_OWN)))
     }
 
     private fun autoTrip() = TripLog(JSONObject().put("version", "Standard 51 kWh").put("capacitySentKwh", 45.664), null, 80f)
@@ -218,17 +242,17 @@ class TripLogTest {
         near.addMapsForecast(80f, 30_000, forecast(52, 21_000))
         near.drive(50, 60f)
         assertEquals(null, near.rejection())
-        // Guidance started 45 km in: 5 km left to check.
+        // Guidance started 45 km in: 5 km and 2 % left to check, neither enough.
         val late = autoTrip()
         late.tick(45 * 36f, 100f, 15_000f, 62f, 10f, false, null)
         late.addMapsForecast(62f, 22_000, forecast(5, 21_000))
         late.tick(5 * 36f, 100f, 15_000f, 60f, 10f, false, null)
         assertEquals("too short", late.rejection())
-        // 50 km but 5 % used from the forecast on.
+        // 50 km but 4 % used from the forecast on: 10 km or 8 % is enough, either one.
         val flat = autoTrip()
         flat.addMapsForecast(64f, 30_000, forecast(50, 21_000))
         flat.drive(50, 60f)
-        assertEquals("too little battery used", flat.rejection())
+        assertEquals(null, flat.rejection())
         // The earliest forecast for the place is the one checked.
         val two = autoTrip()
         two.addMapsForecast(80f, 30_000, forecast(50, 21_000))

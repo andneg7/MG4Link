@@ -52,9 +52,9 @@ class PhoneProfilesTest {
 
     @Test fun `off by default, so every phone shares the car's settings`() {
         assertFalse(settings.phoneProfiles)
-        session(wife) { it.fullscreenMode = Settings.FullscreenMode.IMMERSIVE }
+        session(wife) { it.fullscreenMode = Settings.FullscreenMode.NAV_ONLY }
         session(husband)
-        assertEquals(Settings.FullscreenMode.IMMERSIVE, settings.fullscreenMode)
+        assertEquals(Settings.FullscreenMode.NAV_ONLY, settings.fullscreenMode)
         assertFalse(PhoneProfiles.allowsWireless(context, wife.address, userAsked = false))
     }
 
@@ -68,7 +68,7 @@ class PhoneProfilesTest {
     @Test fun `each phone gets back its own display settings`() {
         settings.phoneProfiles = true
         session(wife) {
-            it.fullscreenMode = Settings.FullscreenMode.IMMERSIVE
+            it.fullscreenMode = Settings.FullscreenMode.NAV_ONLY
             it.dpiPixelDensity = 140
             it.clusterArrivalBattery = true
             it.mapTarget = Settings.MAP_TARGET_DASH
@@ -82,7 +82,7 @@ class PhoneProfilesTest {
             it.mapTarget = Settings.MAP_TARGET_CLUSTER
         }
         start(wife)
-        assertEquals(Settings.FullscreenMode.IMMERSIVE, settings.fullscreenMode)
+        assertEquals(Settings.FullscreenMode.NAV_ONLY, settings.fullscreenMode)
         assertEquals(140, settings.dpiPixelDensity)
         assertEquals(true, settings.clusterArrivalBattery)
         assertEquals(Settings.MAP_TARGET_DASH, settings.mapTarget)
@@ -161,7 +161,7 @@ class PhoneProfilesTest {
     }
 
     @Test fun `every key a profile holds is a real setting`() {
-        settings.fullscreenMode = Settings.FullscreenMode.IMMERSIVE
+        settings.fullscreenMode = Settings.FullscreenMode.NAV_ONLY
         settings.dpiPixelDensity = 140
         settings.nightMode = Settings.NightMode.NIGHT
         settings.carPullDownOverAndroidAuto = true

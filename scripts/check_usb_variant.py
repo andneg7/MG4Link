@@ -42,4 +42,11 @@ projection=read("aap/AapProjectionActivity.kt")
 method=projection.split("private fun setFullscreen()",1)[1].split("SystemUI.apply(window, container, mode)",1)[0]
 assert "FLAG_FULLSCREEN" in method and "window.addFlags(fullscreenFlag)" in method
 assert "window.clearFlags(fullscreenFlag)" in method
+tile_perm = 'com.allgo.app.androidauto.permission.PROJECTION_TILE'
+assert next(p for p in manifest.findall('permission') if p.get(ns+'name') == tile_perm).get(ns+'protectionLevel') == 'signature'
+assert next(p for p in app.findall('service') if p.get(ns+'name') == '.aap.ProjectionTileService').get(ns+'permission') == tile_perm
+yield_receiver = service.split('IntentFilter(com.andrerinas.openheadunit.hud.ClusterYield.ACTION),', 1)[1].split(')', 1)[0]
+assert 'ProjectionTileService.PERMISSION' in yield_receiver
+assert 'CarUsbSwitch.goesFirst(this)' in read('app/UsbAttachedActivity.kt')
+assert 'USB_ATTACH_FALLBACK_DELAY_MS = 2000L' in service
 print('USB-only source checks passed: manifest, USB/TCP entry points, Atlas components, preferences and OTA UI')

@@ -21,20 +21,28 @@ import com.andrerinas.openheadunit.connection.UsbDeviceCompat
  */
 class Settings(private val context: Context, private val store: SharedPreferences? = null) {
 
-    // Do not cache a failed open: Direct Boot can create Settings before unlock, and a
-    // one-shot null would keep failing after the user unlocks for the rest of the process.
+    /** The store last read, read safely: a value kept with another type never stops MG4Link. */
+    @Volatile private var safe: SafePreferences? = null
+
     private val prefs: SharedPreferences
         get() {
-            store?.let { return it }
-            try {
-                return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            } catch (e: Exception) {
-                throw IllegalStateException(
-                    "SharedPreferences in credential encrypted storage are not available until after user is unlocked",
-                    e
-                )
-            }
+            val raw = store ?: open()
+            safe?.takeIf { it.raw === raw }?.let { return it }
+            return SafePreferences.of(raw).also { safe = it }
         }
+
+    // Do not cache a failed open: Direct Boot can create Settings before unlock, and a
+    // one-shot null would keep failing after the user unlocks for the rest of the process.
+    private fun open(): SharedPreferences {
+        try {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                "SharedPreferences in credential encrypted storage are not available until after user is unlocked",
+                e
+            )
+        }
+    }
 
     /**
      * Every setting back to its default ("Reset settings" in About). What is not a choice stays:
@@ -270,10 +278,25 @@ class Settings(private val context: Context, private val store: SharedPreference
     /**
      * The consumption learning (vehicle/ConsumptionLearning): Maps' forecasts on guided trips against
      * the battery really used correct the model sent to Maps. One for the car, whichever phone.
+     * On by default: the first trips are only observed, and its exports set each version's start.
      */
     var consumptionLearning: Boolean
-        get() = prefs.getBoolean("consumption-learning", false)
+        get() = prefs.getBoolean("consumption-learning", true)
         set(value) { prefs.edit().putBoolean("consumption-learning", value).apply() }
+
+    /**
+     * The other apps' learning (vehicle/OwnLearning): MG4Link's own battery at arrival, shown when
+     * Maps sends no forecast (Waze...), against the battery really used corrects that figure only,
+     * never what Maps is sent (#114). On by default: the first trips are only observed.
+     */
+    var otherAppsLearning: Boolean
+        get() = prefs.getBoolean("other-apps-learning", true)
+        set(value) { prefs.edit().putBoolean("other-apps-learning", value).apply() }
+
+    /** The other apps' learning's margin of caution, %, as [consumptionMarginPercent] is Maps'. */
+    var otherAppsMarginPercent: Int
+        get() = prefs.getInt("other-apps-margin-percent", CONSUMPTION_MARGIN_DEFAULT).coerceIn(0, CONSUMPTION_MARGIN_MAX)
+        set(value) { prefs.edit().putInt("other-apps-margin-percent", value.coerceIn(0, CONSUMPTION_MARGIN_MAX)).apply() }
 
     /** The consumption learning's safety margin on everything it sends, % (0 to 5). */
     var consumptionMarginPercent: Int

@@ -34,6 +34,31 @@ class ProjectionTileServiceTest {
         }
     }
 
+    /**
+     * #107: MG4 Dash or any other app that declares the tile's permission, granted or not (an app
+     * installed before MG4Link does not get it on Android 9), but not MG4Link itself.
+     */
+    @Test fun `any enabled app that declares the permission can lend the tile`() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val pm = app.packageManager
+        fun install(name: String, enabled: Boolean = true, declares: Boolean = true) = org.robolectric.Shadows.shadowOf(pm).installPackage(
+            android.content.pm.PackageInfo().apply {
+                packageName = name
+                applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = name; this.enabled = enabled }
+                requestedPermissions = arrayOf(if (declares) ProjectionTileService.PERMISSION else "android.permission.INTERNET")
+                requestedPermissionsFlags = intArrayOf(0)
+            })
+        assertFalse(ProjectionTileService.lenderInstalled(pm, app.packageName))
+        install("com.example.other", declares = false)
+        assertFalse(ProjectionTileService.lenderInstalled(pm, app.packageName))
+        install("com.example.disabled", enabled = false)
+        assertFalse(ProjectionTileService.lenderInstalled(pm, app.packageName))
+        install("com.example.launcher")
+        assertTrue(ProjectionTileService.lenderInstalled(pm, app.packageName))
+        // MG4Link itself is no lender.
+        assertFalse(ProjectionTileService.lenderInstalled(pm, "com.example.launcher"))
+    }
+
     @Test fun `the call codes are the published ones`() {
         assertEquals(1, ProjectionTileService.TX_ATTACH)
         assertEquals(2, ProjectionTileService.TX_DETACH)

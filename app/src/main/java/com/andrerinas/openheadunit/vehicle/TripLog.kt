@@ -119,21 +119,42 @@ class TripLog(val header: JSONObject, val typedForecast: Int?, val startPercent:
     )
 
     fun addMapsForecast(percent: Float?, sentWh: Int?, forecast: MapsEnergyForecast.Forecast, sent: Sent? = null) {
-        if (mapsForecasts.size >= MAX_FORECASTS) return
         val next = forecast.nextStop
+        addRow(percent, sentWh, next?.meters, next?.energyWh, forecast.totalMeters, forecast.destinationWh,
+            forecast.chargingStops, next?.seconds?.toLong(), sent, own = false)
+    }
+
+    /**
+     * MG4Link's own forecast while another app guides (Waze...), for the other apps' learning (#114):
+     * [arrivalWh] left [meters] and [seconds] away, in the same row as Maps' with "own" set, and
+     * [rawWh] the same without the learning.
+     */
+    fun addOwnForecast(percent: Float?, sentWh: Int?, meters: Int, seconds: Long, arrivalWh: Int, sent: Sent?, rawWh: Int? = null) {
+        addRow(percent, sentWh, meters, arrivalWh, meters, arrivalWh, 0, seconds, sent, own = true, rawWh)
+    }
+
+    private fun addRow(
+        percent: Float?, sentWh: Int?, nextMeters: Int?, nextWh: Int?, destMeters: Int, destWh: Int?, charges: Int,
+        nextSeconds: Long?, sent: Sent?, own: Boolean, rawWh: Int? = null,
+    ) {
+        if (mapsForecasts.size >= MAX_FORECASTS) return
         val t = totals
         mapsForecasts += doubleArrayOf(
             round1(elapsedS), round1(totalKm), percent?.let { round1(it) } ?: -1.0, (sentWh ?: -1).toDouble(),
-            next?.let { round1(it.meters / 1000f) } ?: -1.0, (next?.energyWh ?: -1).toDouble(),
-            round1(forecast.totalMeters / 1000f), (forecast.destinationWh ?: -1).toDouble(),
-            forecast.chargingStops.toDouble(),
+            nextMeters?.let { round1(it / 1000f) } ?: -1.0, (nextWh ?: -1).toDouble(),
+            round1(destMeters / 1000f), (destWh ?: -1).toDouble(),
+            charges.toDouble(),
             round1(t.netWh), round1(t.v2Km), round1(t.movingS), Math.round(t.heatWs).toDouble(), Math.round(t.coolWs).toDouble(),
             (sent?.reserveWh ?: -1).toDouble(), sent?.a?.let { round1(it.toDouble()) } ?: -1.0,
             sent?.c?.let { Math.round(it * 10_000.0) / 10_000.0 } ?: -1.0, (sent?.auxW ?: -1).toDouble(),
             sent?.tempC?.let { round1(it.toDouble()) } ?: NO_TEMP,
-            (next?.seconds ?: -1).toDouble(), sent?.live?.let { Math.round(it * 1000.0) / 1000.0 } ?: -1.0,
+            (nextSeconds ?: -1).toDouble(), sent?.live?.let { Math.round(it * 1000.0) / 1000.0 } ?: -1.0,
+            if (own) 1.0 else 0.0, (rawWh ?: -1).toDouble(),
         )
     }
+
+    /** The row is MG4Link's own forecast ([addOwnForecast]), not Maps'; rows before 2.3.1-beta14 are Maps'. */
+    fun isOwn(f: DoubleArray): Boolean = f.size > F_OWN && f[F_OWN] == 1.0
 
     private fun round1(v: Double): Double = Math.round(v * 10.0) / 10.0
 
@@ -151,7 +172,7 @@ class TripLog(val header: JSONObject, val typedForecast: Int?, val startPercent:
         val endKm = totalKm.toDouble()
         val tolerance = maxOf(ARRIVAL_TOLERANCE_KM, endKm * ARRIVAL_TOLERANCE)
         for (f in mapsForecasts) {
-            if (f.size < BASE_FIELDS) continue
+            if (f.size < BASE_FIELDS || isOwn(f)) continue
             val at = f[F_KM]
             val next = f[F_NEXT_WH].takeIf { it >= 0 && f[F_NEXT_KM] >= 0 && kotlin.math.abs(at + f[F_NEXT_KM] - endKm) <= tolerance }
             val destination = f[F_DEST_WH].takeIf {
@@ -189,22 +210,16 @@ class TripLog(val header: JSONObject, val typedForecast: Int?, val startPercent:
 
     /**
      * Why the trip can't check Maps' forecast, or null when it can: Maps forecast where it ended,
-     * and from that forecast on the car drove at least [MIN_KM] and used [MIN_DROP_PERCENT].
+     * and from that forecast on the car drove at least [MIN_KM] or used [MIN_DROP_PERCENT], either
+     * one (the owner's choice, 14 Dec).
      */
     fun rejection(): String? {
         if (typedForecast != null) {
-            return when {
-                totalKm < MIN_KM -> "too short"
-                startPercent - arrivalPercent < MIN_DROP_PERCENT -> "too little battery used"
-                else -> null
-            }
+            return if (totalKm < MIN_KM && startPercent - arrivalPercent < MIN_DROP_PERCENT) "too short" else null
         }
-        val m = mapsArrival() ?: return if (mapsForecasts.isEmpty()) "no Maps forecast" else "no Maps forecast for where it ended"
-        return when {
-            totalKm - m.atKm < MIN_KM -> "too short"
-            (m.atPercent ?: startPercent) - arrivalPercent < MIN_DROP_PERCENT -> "too little battery used"
-            else -> null
-        }
+        val m = mapsArrival() ?: return if (mapsForecasts.none { !isOwn(it) }) "no Maps forecast" else "no Maps forecast for where it ended"
+        return if (totalKm - m.atKm < MIN_KM && (m.atPercent ?: startPercent) - arrivalPercent < MIN_DROP_PERCENT) "too short"
+            else null
     }
 
     fun tick(
@@ -381,7 +396,8 @@ class TripLog(val header: JSONObject, val typedForecast: Int?, val startPercent:
         private const val ARRIVAL_TOLERANCE_KM = 2.0
         private const val ARRIVAL_TOLERANCE = 0.05
         val FORECAST_FIELDS = listOf("s", "km", "percent", "sentWh", "nextKm", "nextWh", "destKm", "destWh", "charges",
-            "netWh", "v2Km", "movingS", "heatWs", "coolWs", "reserveWh", "aSentN", "cSent", "auxSentW", "tempSentC", "nextS", "live")
+            "netWh", "v2Km", "movingS", "heatWs", "coolWs", "reserveWh", "aSentN", "cSent", "auxSentW", "tempSentC", "nextS", "live",
+            "own", "rawWh")
         /** The fields up to schema 3; rows of older trips stop there. */
         const val BASE_FIELDS = 9
         const val F_S = 0
@@ -405,6 +421,10 @@ class TripLog(val header: JSONObject, val typedForecast: Int?, val startPercent:
         const val F_TEMP = 18
         const val F_NEXT_S = 19
         const val F_LIVE = 20
+        /** 1: MG4Link's own forecast while another app guided (2.3.1-beta14 on). */
+        const val F_OWN = 21
+        /** MG4Link's own forecast: the energy left at arrival without the other apps' learning (Wh). */
+        const val F_RAW_WH = 22
         /** No temperature was sent: -1 is a temperature. */
         const val NO_TEMP = 999.0
         val SPEED_EDGES = intArrayOf(0, 30, 50, 70, 90, 110, 130)

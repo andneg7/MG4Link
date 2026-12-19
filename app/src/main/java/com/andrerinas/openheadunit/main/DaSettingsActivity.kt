@@ -247,6 +247,15 @@ class DaSettingsActivity : BaseActivity() {
                 phone.nightMode = modes[it]
                 sendBroadcast(Intent(com.andrerinas.openheadunit.aap.AapService.ACTION_REQUEST_NIGHT_MODE_UPDATE).setPackage(packageName))
             })
+        // Full screen: the same setting the two-finger swipe changes, exposed in the UI. Default is
+        // IMMERSIVE (the whole screen); NAV_ONLY keeps the car's top strip above Android Auto.
+        val fullscreenModes = listOf(Settings.FullscreenMode.IMMERSIVE, Settings.FullscreenMode.NAV_ONLY)
+        val fullscreen = fullscreenModes.indexOf(phone.fullscreenMode).takeIf { it >= 0 } ?: 0
+        row(R.string.dset_fullscreen, R.string.dset_fullscreen_summary,
+            choices(listOf(getString(R.string.dset_fullscreen_whole), getString(R.string.dset_fullscreen_car_bar)), fullscreen) {
+                phone.fullscreenMode = fullscreenModes[it]
+                phoneAppliesOnReconnect()
+            })
         if (advanced) {
             // The SWI68 call banner note only where it applies.
             val swi68 = runCatching { com.evsuite.hardware.FirmwareInfo.getGeneration() }.getOrNull() ==
@@ -483,7 +492,10 @@ class DaSettingsActivity : BaseActivity() {
         // One choice for all: the version gives Maps its capacity, charging curve and consumption model.
         com.andrerinas.openheadunit.vehicle.Mg4EnergyProvider.snapshot()?.let { snap ->
             rowText(getString(R.string.battery_live_from_car), "", value(
-                "${snap.batteryPercent.roundToInt()} % · " + getString(R.string.battery_value_km, snap.rangeKm) + " · " +
+                "${snap.batteryPercent.roundToInt()} % " +
+                    // MG4Dash's True SOC: the share of the energy left, then the car's own %.
+                    (if (snap.scale != null) getString(R.string.battery_live_car_percent, snap.carPercent.roundToInt()) + " " else "") +
+                    "· " + getString(R.string.battery_value_km, snap.rangeKm) + " · " +
                     getString(R.string.battery_live_energy_value, snap.currentWh / 1000.0, snap.capacityWh / 1000.0) +
                     // What the second figure is: the battery less its wear, not another battery (#94).
                     (battery.pack?.let { " · " + getString(R.string.battery_live_health, it, battery.sohPercent) } ?: ""),
@@ -653,94 +665,314 @@ class DaSettingsActivity : BaseActivity() {
     }
 
     /**
-     * The consumption learning (vehicle/ConsumptionLearning): its switch, and while it is on what it
-     * learned, how Maps' forecasts came out, its margin and its actions.
+     * The two consumption learnings, each in a section of its own (#114): the one for Google Maps
+     * (vehicle/ConsumptionLearning) and the one for the other apps (vehicle/OwnLearning), whose
+     * figure is MG4Link's own. Each with its switch, one line of where it stands, and its figures
+     * and actions in a popup ([showMapsLearning], [showOtherLearning]).
      */
     private fun learningSection() {
-        section(R.string.learn_section)
+        val learning = com.andrerinas.openheadunit.vehicle.ConsumptionLearning
+        val own = com.andrerinas.openheadunit.vehicle.OwnLearning
+        section(R.string.learn_section_maps)
         row(R.string.learn_option, R.string.learn_option_summary, yesNo(settings.consumptionLearning) {
             settings.consumptionLearning = it
-            com.andrerinas.openheadunit.vehicle.ConsumptionLearning.onSettingsChanged(this)
-            // Trips were recorded for the learning only: the one under way goes, nothing to keep.
-            if (!it && !settings.tripRecording) com.andrerinas.openheadunit.vehicle.TripRecorder.finish(this, "option_off", keep = false)
+            learning.onSettingsChanged(this)
+            learningOptionOff(it)
             com.andrerinas.openheadunit.vehicle.Mg4EnergyReporter.resend()
             showTab(selectedTab)
         })
-        if (!settings.consumptionLearning) return
+        if (settings.consumptionLearning) {
+            rowText(getString(R.string.learn_state), learningLine(learning), button(getString(R.string.learn_details)) { showMapsLearning() })
+            row(R.string.learn_margin, R.string.learn_margin_summary,
+                value(getString(R.string.learn_percent, settings.consumptionMarginPercent)) { pickLearningMargin(other = false) })
+        }
+        section(R.string.learn_section_other)
+        row(R.string.learn_other_option, R.string.learn_other_option_summary, yesNo(settings.otherAppsLearning) {
+            settings.otherAppsLearning = it
+            own.onSettingsChanged(this)
+            learningOptionOff(it)
+            showTab(selectedTab)
+        })
+        if (settings.otherAppsLearning) {
+            rowText(getString(R.string.learn_state), learningLine(own), button(getString(R.string.learn_details)) { showOtherLearning() })
+            row(R.string.learn_margin, R.string.learn_other_margin_summary,
+                value(getString(R.string.learn_percent, settings.otherAppsMarginPercent)) { pickLearningMargin(other = true) })
+        }
+    }
+
+    /** Where a learning stands, in one line: its state, its trips and kilometres, its mean gap at arrival. */
+    private fun learningLine(learning: com.andrerinas.openheadunit.vehicle.GuidedLearning): String {
+        val state = learning.snapshot(this)
+        val status = learningStatus(state)
+        if (state.learned == 0) return getString(R.string.learn_line_none, status)
+        val line = resources.getQuantityString(R.plurals.learn_line, state.learned, status, state.learned, kilometres(state.km))
+        val gap = learning.accuracy(learning.entries(this))?.first ?: return line
+        return getString(R.string.learn_line_gap, line, signedPercent(gap))
+    }
+
+    /** A learning was turned off: with nothing else recording, the trip under way goes. */
+    private fun learningOptionOff(on: Boolean) {
+        if (!on && !settings.tripRecording && !settings.consumptionLearning && !settings.otherAppsLearning) {
+            com.andrerinas.openheadunit.vehicle.TripRecorder.finish(this, "option_off", keep = false)
+        }
+    }
+
+    private fun learningStatus(state: com.andrerinas.openheadunit.vehicle.ConsumptionLearner.State): String = when {
+        state.check -> getString(R.string.learn_state_check)
+        state.frozen -> getString(R.string.learn_state_frozen)
+        state.observing -> getString(R.string.learn_state_observing, state.learned, com.andrerinas.openheadunit.vehicle.ConsumptionLearner.WARMUP)
+        else -> getString(R.string.learn_state_active)
+    }
+
+    private fun kilometres(km: Double): String = String.format(java.util.Locale.getDefault(), "%,d", Math.round(km))
+
+    /** The rows [build] adds, put in [into] instead of the settings' list. */
+    private fun rowsInto(into: LinearLayout, build: () -> Unit) {
+        val outer = list
+        list = into
+        try {
+            build()
+        } finally {
+            list = outer
+        }
+    }
+
+    /**
+     * A learning's figures in a popup as wide as the car's screen allows: the rows [left] and
+     * [right] add in two columns, then the [actions] it makes (given a way to close the popup) and
+     * Close.
+     */
+    private fun learningPopup(title: Int, left: () -> Unit, right: () -> Unit, actions: (close: () -> Unit) -> List<View>) {
+        var dialog: androidx.appcompat.app.AlertDialog? = null
+        fun column(build: () -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            rowsInto(this, build)
+        }
+        val columns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(column(left), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(android.widget.Space(context), LinearLayout.LayoutParams(dp(14), 1))
+            addView(column(right), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        // The title and the actions share the top line: the figures get the rest of the screen, whole.
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(TextView(context).apply {
+                text = getString(title)
+                textSize = 30f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(ContextCompat.getColor(context, R.color.da_text))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            actions { dialog?.dismiss() }.forEach { v ->
+                addView(android.widget.Space(context), LinearLayout.LayoutParams(dp(14), 1))
+                addView(v)
+            }
+            addView(android.widget.Space(context), LinearLayout.LayoutParams(dp(8), 1))
+            addView(MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                text = getString(R.string.learn_close)
+                isAllCaps = false
+                textSize = 24f
+                minimumHeight = dp(72)
+                setTextColor(ContextCompat.getColor(context, R.color.da_accent))
+                setOnClickListener { dialog?.dismiss() }
+            })
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(6))
+            addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            })
+            addView(columns)
+        }
+        // Nearly the whole screen: the dialog's own wide margins (80 dp above and below) left out.
+        dialog = MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
+            .setBackgroundInsetTop(dp(8)).setBackgroundInsetBottom(dp(8))
+            .setBackgroundInsetStart(dp(8)).setBackgroundInsetEnd(dp(8))
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .showLarge()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * POPUP_WIDTH).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        lastPopup = dialog
+    }
+
+    /** The popup shown last, for the screenshots' test. */
+    internal var lastPopup: androidx.appcompat.app.AlertDialog? = null
+
+    /** Cells of [build]'s rows, two by two, each half as wide as its column. */
+    private fun pairs(rows: List<() -> Unit>) {
+        rows.chunked(2).forEach { pair ->
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { i, build ->
+                rowsInto(line, build)
+                line.getChildAt(line.childCount - 1).layoutParams =
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                        bottomMargin = dp(14)
+                        if (i > 0) marginStart = dp(14)
+                    }
+            }
+            if (pair.size == 1) line.addView(android.widget.Space(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(14) })
+            list.addView(line)
+        }
+    }
+
+    /** The learning for Google Maps: where it stands, Maps' accuracy, the motorway pace, its six coefficients. */
+    private fun showMapsLearning() {
         val learning = com.andrerinas.openheadunit.vehicle.ConsumptionLearning
         val learner = com.andrerinas.openheadunit.vehicle.ConsumptionLearner
         val state = learning.snapshot(this)
         val entries = learning.entries(this)
-        val status = when {
-            state.check -> getString(R.string.learn_state_check)
-            state.frozen -> getString(R.string.learn_state_frozen)
-            state.observing -> getString(R.string.learn_state_observing, state.learned, learner.WARMUP)
-            else -> getString(R.string.learn_state_active)
-        }
-        val statusSummary = when {
-            state.check -> getString(R.string.learn_state_check_summary)
-            state.learned == 0 -> getString(R.string.learn_state_none, learner.WARMUP)
-            else -> getString(R.string.learn_state_summary, state.learned,
-                String.format(java.util.Locale.getDefault(), "%,d", Math.round(state.km)), learnDay(state.lastDay))
-        }
-        rowText(getString(R.string.learn_state), statusSummary, value(status, null))
-        val accuracy = learning.accuracy(entries)
-        if (accuracy == null) {
-            rowText(getString(R.string.learn_accuracy), getString(R.string.learn_accuracy_none), value("–", null))
-        } else {
-            val counted = entries.count { it.gapPercent != null && it.outcome in listOf("learned", "half", "frozen") }
-                .coerceAtMost(learning.ACCURACY_TRIPS)
-            rowText(getString(R.string.learn_accuracy),
-                getString(R.string.learn_accuracy_summary, counted, accuracy.second?.let { signedPercent(it) } ?: "–"),
-                value(signedPercent(accuracy.first)) { showLearningJournal() })
-        }
-        row(R.string.learn_margin, R.string.learn_margin_summary,
-            value(getString(R.string.learn_percent, settings.consumptionMarginPercent)) { pickLearningMargin() })
-        val names = learningNames()
-        for (k in 0 until learner.N) {
-            val sigma = Math.round(state.sigma(k) * 100).toInt()
+        learningPopup(R.string.learn_section_maps, left = {
             val summary = when {
-                state.informed[k] == 0 -> getString(R.string.learn_coef_none, sigma)
-                state.informed[k] < LEARN_FEW_TRIPS -> getString(R.string.learn_coef_few, sigma)
-                else -> getString(R.string.learn_coef_summary, sigma, state.informed[k])
+                state.check -> getString(R.string.learn_state_check_summary)
+                state.learned == 0 -> getString(R.string.learn_state_none, learner.WARMUP)
+                else -> getString(R.string.learn_state_summary, state.learned, kilometres(state.km), learnDay(state.lastDay))
             }
-            rowText(getString(names[k]), summary, value(multiplier(kotlin.math.exp(state.theta[k]))) { showLearningCoefficient(state, k) })
-        }
-        val (paceNow, live) = learning.paceNow()
-        val usual = state.paceHabit.takeIf { it > 0 }?.let { kotlin.math.sqrt(it) }
-        val paceSummary = when {
-            usual == null -> getString(R.string.learn_pace_none)
-            paceNow == null -> getString(R.string.learn_pace_usual, signedPercent((usual - 1) * 100))
-            else -> getString(R.string.learn_pace_summary, signedPercent((usual - 1) * 100), signedPercent((paceNow - 1) * 100), multiplier(live))
-        }
-        rowText(getString(R.string.learn_pace), paceSummary, value(paceNow?.let { signedPercent((it - 1) * 100) } ?: "–", null))
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(button(getString(R.string.learn_detail)) { showLearningJournal() })
-            if (!state.check) {
-                addView(android.widget.Space(context), LinearLayout.LayoutParams(dp(16), 1))
-                addView(button(getString(if (state.frozen) R.string.learn_resume else R.string.learn_freeze)) {
-                    learning.freeze(this@DaSettingsActivity, !state.frozen)
+            rowText(getString(R.string.learn_state), summary, value(learningStatus(state), null))
+            val accuracy = learning.accuracy(entries)
+            if (accuracy == null) {
+                rowText(getString(R.string.learn_accuracy), getString(R.string.learn_accuracy_none), value("–", null))
+            } else {
+                val counted = entries.count { it.gapPercent != null && it.outcome in learning.COUNTED }.coerceAtMost(learning.ACCURACY_TRIPS)
+                rowText(getString(R.string.learn_accuracy),
+                    getString(R.string.learn_accuracy_summary, counted, accuracy.second?.let { signedPercent(it) } ?: "–"),
+                    value(signedPercent(accuracy.first)) { showLearningJournal(entries, R.string.learn_journal_gap) })
+            }
+            val (paceNow, live) = learning.paceNow(maps = true)
+            paceRow(state.paceHabit, paceNow, live, R.string.learn_pace_summary, R.string.learn_pace_usual)
+        }, right = {
+            coefficientGrid(state, other = false)
+        }, actions = { close ->
+            listOfNotNull(
+                button(getString(R.string.learn_journal)) { showLearningJournal(entries, R.string.learn_journal_gap) },
+                if (state.check) null else button(getString(if (state.frozen) R.string.learn_resume else R.string.learn_freeze)) {
+                    learning.freeze(this, !state.frozen)
+                    close()
                     showTab(selectedTab)
-                })
-            }
-            addView(android.widget.Space(context), LinearLayout.LayoutParams(dp(16), 1))
-            addView(button(getString(R.string.learn_reset), danger = true) {
-                MaterialAlertDialogBuilder(this@DaSettingsActivity, R.style.DarkAlertDialog)
-                    .setTitle(R.string.learn_reset_title)
-                    .setMessage(R.string.learn_reset_confirm)
-                    .setPositiveButton(R.string.learn_reset) { _, _ ->
-                        learning.reset(this@DaSettingsActivity)
+                    showMapsLearning()
+                },
+                button(getString(R.string.learn_reset), danger = true) {
+                    confirmLearningReset(R.string.learn_reset_confirm) {
+                        learning.reset(this)
                         com.andrerinas.openheadunit.vehicle.Mg4EnergyReporter.resend()
+                        close()
                         showTab(selectedTab)
                     }
-                    .setNegativeButton(R.string.cancel, null)
-                    .showLarge()
-                    .apply { findViewById<TextView>(android.R.id.message)?.textSize = 22f }
-            })
+                },
+                button(getString(R.string.learn_export)) { showLearningExport() },
+            )
+        })
+    }
+
+    /** A learning's six coefficients, two by two, each opening what it corrects ([showLearningCoefficient]). */
+    private fun coefficientGrid(state: com.andrerinas.openheadunit.vehicle.ConsumptionLearner.State, other: Boolean) {
+        val names = learningNames()
+        pairs((0 until com.andrerinas.openheadunit.vehicle.ConsumptionLearner.N).map { k ->
+            {
+                val sigma = Math.round(state.sigma(k) * 100).toInt()
+                val summary = when {
+                    state.informed[k] == 0 -> getString(R.string.learn_coef_short_none, sigma)
+                    state.informed[k] < LEARN_FEW_TRIPS -> getString(R.string.learn_coef_short_few, sigma)
+                    else -> getString(R.string.learn_coef_short, sigma, state.informed[k])
+                }
+                rowText(getString(names[k]), summary,
+                    value(multiplier(kotlin.math.exp(state.theta[k]))) { showLearningCoefficient(state, k, other) })
+            }
+        })
+    }
+
+    /**
+     * The learning for the other apps: where it stands, the accuracy of MG4Link's figure, the
+     * motorway pace, its six coefficients and its speed mix.
+     */
+    private fun showOtherLearning() {
+        val own = com.andrerinas.openheadunit.vehicle.OwnLearning
+        val learning = com.andrerinas.openheadunit.vehicle.ConsumptionLearning
+        val learner = com.andrerinas.openheadunit.vehicle.ConsumptionLearner
+        val state = own.snapshot(this)
+        val entries = own.entries(this)
+        val mix = own.mixSnapshot(this)
+        learningPopup(R.string.learn_section_other, left = {
+            val summary = when {
+                state.check -> getString(R.string.learn_other_state_check_summary)
+                state.learned == 0 -> getString(R.string.learn_other_state_none, learner.WARMUP)
+                else -> getString(R.string.learn_state_summary, state.learned, kilometres(state.km), learnDay(state.lastDay))
+            }
+            rowText(getString(R.string.learn_state), summary, value(learningStatus(state), null))
+            val accuracy = own.accuracy(entries)
+            if (accuracy == null) {
+                rowText(getString(R.string.learn_other_accuracy), getString(R.string.learn_accuracy_none), value("–", null))
+            } else {
+                val counted = entries.count { it.gapPercent != null && it.outcome in learning.COUNTED }.coerceAtMost(learning.ACCURACY_TRIPS)
+                rowText(getString(R.string.learn_other_accuracy),
+                    getString(R.string.learn_other_accuracy_summary, counted, accuracy.second?.let { signedPercent(it) } ?: "–"),
+                    value(signedPercent(accuracy.first)) { showLearningJournal(entries, R.string.learn_journal_gap_other) })
+            }
+            val (paceNow, live) = learning.paceNow(maps = false)
+            paceRow(state.paceHabit, paceNow, live, R.string.learn_other_pace_summary, R.string.learn_other_pace_usual)
+        }, right = {
+            coefficientGrid(state, other = true)
+            val bands = (0 until own.MIX_BANDS).map { b -> if (mix.trips[b] > 0) multiplier(mix.factors[b]) else "–" }
+            rowText(getString(R.string.learn_mix), getString(R.string.learn_mix_summary, bands[0], bands[1], bands[2]),
+                value(getString(R.string.learn_details)) { showLearningMix(mix) })
+        }, actions = { close ->
+            listOfNotNull(
+                button(getString(R.string.learn_journal)) { showLearningJournal(entries, R.string.learn_journal_gap_other) },
+                if (state.check) null else button(getString(if (state.frozen) R.string.learn_resume else R.string.learn_freeze)) {
+                    own.freeze(this, !state.frozen)
+                    close()
+                    showTab(selectedTab)
+                    showOtherLearning()
+                },
+                button(getString(R.string.learn_reset), danger = true) {
+                    confirmLearningReset(R.string.learn_other_reset_confirm) {
+                        own.reset(this)
+                        close()
+                        showTab(selectedTab)
+                    }
+                },
+                button(getString(R.string.learn_export)) { showLearningExport() },
+            )
+        })
+    }
+
+    /** The driver's pace on fast roads: the usual one ([habit], squared), the one measured now and its air correction. */
+    private fun paceRow(habit: Double, paceNow: Double?, live: Double, summaryRes: Int, usualRes: Int) {
+        val usual = habit.takeIf { it > 0 }?.let { kotlin.math.sqrt(it) }
+        val paceSummary = when {
+            usual == null -> getString(R.string.learn_pace_none)
+            paceNow == null -> getString(usualRes, signedPercent((usual - 1) * 100))
+            else -> getString(summaryRes, signedPercent((usual - 1) * 100), signedPercent((paceNow - 1) * 100), multiplier(live))
         }
-        row(R.string.learn_actions, R.string.learn_actions_summary, actions)
-        row(R.string.learn_share, R.string.learn_share_summary, button(getString(R.string.learn_export)) { showLearningExport() })
+        rowText(getString(R.string.learn_pace), paceSummary, value(paceNow?.let { signedPercent((it - 1) * 100) } ?: "–", null))
+    }
+
+    private fun confirmLearningReset(message: Int, reset: () -> Unit) {
+        MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
+            .setTitle(R.string.learn_reset_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.learn_reset) { _, _ -> reset() }
+            .setNegativeButton(R.string.cancel, null)
+            .showLarge()
+            .apply { findViewById<TextView>(android.R.id.message)?.textSize = 22f }
+    }
+
+    /** What the speed mix does, what each band learned and how far it may go: to read, never to change. */
+    private fun showLearningMix(mix: com.andrerinas.openheadunit.vehicle.OwnLearning.Mix) {
+        val own = com.andrerinas.openheadunit.vehicle.OwnLearning
+        val bands = listOf(R.string.learn_mix_band_low, R.string.learn_mix_band_mid, R.string.learn_mix_band_high)
+        val lines = bands.indices.joinToString("\n") { b ->
+            getString(R.string.learn_mix_line, getString(bands[b]), multiplier(mix.factors[b]), mix.trips[b])
+        }
+        val message = getString(R.string.learn_mix_detail) + "\n\n" + lines + "\n" +
+            getString(R.string.learn_mix_bounds, multiplier(own.MIX_LOW), multiplier(own.MIX_HIGH))
+        MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
+            .setTitle(R.string.learn_mix)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .showLarge()
+            .apply { findViewById<TextView>(android.R.id.message)?.textSize = 22f }
     }
 
     /** What the learning found, without personal data, to post on GitHub: shown, as a QR code, to copy. */
@@ -749,7 +981,7 @@ class DaSettingsActivity : BaseActivity() {
             .onFailure { AppLog.w("MG4Link consumption learning export failed: ${it.message}") }.getOrNull() ?: return
         com.andrerinas.openheadunit.utils.CompatibilityReport.dialog(this, export.toString(1), R.string.learn_share,
             export.toString(), R.string.learn_share_copied, qrDp = com.andrerinas.openheadunit.vehicle.ConsumptionExport.QR_DP).apply {
-            show()
+            showFullScreen(this)
             largeTitle(this)
         }
     }
@@ -772,21 +1004,30 @@ class DaSettingsActivity : BaseActivity() {
         }.getOrNull()
     } ?: "–"
 
-    private fun pickLearningMargin() {
+    /** The margin of caution of Maps' learning, or of the other apps' one ([other]): 0 to 5 %. */
+    private fun pickLearningMargin(other: Boolean) {
         val margins = (0..com.andrerinas.openheadunit.utils.Settings.CONSUMPTION_MARGIN_MAX).toList()
-        pickOne(R.string.learn_margin, margins.map { getString(R.string.learn_percent, it) }, margins.indexOf(settings.consumptionMarginPercent)) {
-            settings.consumptionMarginPercent = margins[it]
-            com.andrerinas.openheadunit.vehicle.ConsumptionLearning.onSettingsChanged(this, margin = true)
-            com.andrerinas.openheadunit.vehicle.Mg4EnergyReporter.resend()
+        val now = if (other) settings.otherAppsMarginPercent else settings.consumptionMarginPercent
+        pickOne(R.string.learn_margin, margins.map { getString(R.string.learn_percent, it) }, margins.indexOf(now)) {
+            if (other) {
+                settings.otherAppsMarginPercent = margins[it]
+                com.andrerinas.openheadunit.vehicle.OwnLearning.onSettingsChanged(this, margin = true)
+            } else {
+                settings.consumptionMarginPercent = margins[it]
+                com.andrerinas.openheadunit.vehicle.ConsumptionLearning.onSettingsChanged(this, margin = true)
+                com.andrerinas.openheadunit.vehicle.Mg4EnergyReporter.resend()
+            }
             showTab(selectedTab)
         }
     }
 
     /** What a coefficient corrects, where it stands and how far it may go. */
-    private fun showLearningCoefficient(state: com.andrerinas.openheadunit.vehicle.ConsumptionLearner.State, k: Int) {
+    private fun showLearningCoefficient(state: com.andrerinas.openheadunit.vehicle.ConsumptionLearner.State, k: Int, other: Boolean) {
         val learner = com.andrerinas.openheadunit.vehicle.ConsumptionLearner
+        // The climate table is the one sent to Maps, or MG4Link's own for the other apps.
         val details = listOf(R.string.learn_rolling_detail, R.string.learn_cold_detail, R.string.learn_air_detail,
-            R.string.learn_heat_detail, R.string.learn_cool_detail, R.string.learn_reserve_detail)
+            if (other) R.string.learn_heat_detail_other else R.string.learn_heat_detail,
+            if (other) R.string.learn_cool_detail_other else R.string.learn_cool_detail, R.string.learn_reserve_detail)
         val sigma = Math.round(state.sigma(k) * 100).toInt()
         val message = getString(details[k]) + "\n\n" +
             multiplier(kotlin.math.exp(state.theta[k])) + " · " + getString(R.string.learn_coef_summary, sigma, state.informed[k]) + "\n" +
@@ -799,12 +1040,15 @@ class DaSettingsActivity : BaseActivity() {
             .apply { findViewById<TextView>(android.R.id.message)?.textSize = 22f }
     }
 
-    /** The trips learned, newest first: day, distance, Maps' gap at arrival and what became of each. */
-    private fun showLearningJournal() {
-        val entries = com.andrerinas.openheadunit.vehicle.ConsumptionLearning.entries(this).asReversed()
+    /**
+     * The trips learned ([all], oldest first), newest first: day, distance, the gap at arrival of the
+     * figure learned ([gapLabel]: Maps' or MG4Link's) and what became of each.
+     */
+    private fun showLearningJournal(all: List<com.andrerinas.openheadunit.vehicle.ConsumptionLearning.Entry>, gapLabel: Int) {
+        val entries = all.asReversed()
         val text = if (entries.isEmpty()) getString(R.string.learn_journal_empty) else entries.joinToString("\n") { e ->
             val km = String.format(java.util.Locale.getDefault(), "%.0f", e.km)
-            val gap = e.gapPercent?.let { getString(R.string.learn_journal_gap, signedPercent(it)) }
+            val gap = e.gapPercent?.let { getString(gapLabel, signedPercent(it)) }
             val note = when (e.note) {
                 com.andrerinas.openheadunit.vehicle.ConsumptionLearning.Note.CAPACITY -> getString(R.string.learn_note_capacity)
                 com.andrerinas.openheadunit.vehicle.ConsumptionLearning.Note.VARIANT -> getString(R.string.learn_note_variant)
@@ -866,6 +1110,11 @@ class DaSettingsActivity : BaseActivity() {
             val keys = SteeringKeyLog.recent().takeLast(5).joinToString(" · ").ifEmpty { "—" }
             row(R.string.dset_wheel_keys, R.string.dset_wheel_keys_summary, value(keys, null))
         }
+        section(R.string.backup_section)
+        row(R.string.backup_save, R.string.backup_save_summary,
+            button(getString(R.string.backup_save_button)) { saveBackup() })
+        row(R.string.backup_restore, R.string.backup_restore_summary,
+            button(getString(R.string.backup_restore_button)) { pickBackup() })
         section(R.string.dset_section_reset)
         if (advanced) {
             row(R.string.dset_reset_settings, R.string.dset_reset_settings_summary,
@@ -1061,7 +1310,7 @@ class DaSettingsActivity : BaseActivity() {
                 }.apply { isDaemon = true }.start()
             }
         }
-        dialog.show()
+        showFullScreen(dialog)
         largeTitle(dialog)
     }
 
@@ -1389,6 +1638,167 @@ class DaSettingsActivity : BaseActivity() {
         recreate()
     }
 
+    /** The whole configuration written to the USB stick: settings, phones, what was learned of the car. */
+    private fun saveBackup() {
+        Thread {
+            val file = runCatching { com.andrerinas.openheadunit.utils.ConfigBackup.save(this) }
+                .onFailure { AppLog.w("ConfigBackup: not saved: ${it.message}") }.getOrNull()
+            val stick = com.andrerinas.openheadunit.utils.UsbStickExport.stickRoots(this).isNotEmpty()
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                when {
+                    file != null -> showBackupSaved(file)
+                    !stick -> Toast.makeText(this, R.string.backup_no_stick, Toast.LENGTH_LONG).show()
+                    else -> Toast.makeText(this, R.string.backup_save_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    /** Where the backup went, from the stick's root: MG4Link's own folder on it when the root refused it. */
+    internal fun showBackupSaved(file: File): androidx.appcompat.app.AlertDialog {
+        val root = com.andrerinas.openheadunit.utils.UsbStickExport.stickRoots(this)
+            .firstOrNull { file.absolutePath.startsWith(it.absolutePath + File.separator) }
+        val shown = root?.let { file.absolutePath.removePrefix(it.absolutePath).trimStart('/', '\\') } ?: file.name
+        return MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
+            .setTitle(R.string.backup_saved_title)
+            .setMessage(getString(R.string.backup_saved, shown))
+            .setPositiveButton(android.R.string.ok, null)
+            .showLarge()
+            .apply { findViewById<TextView>(android.R.id.message)?.textSize = 22f }
+    }
+
+    private fun pickBackup() {
+        Thread {
+            val found = runCatching { com.andrerinas.openheadunit.utils.ConfigBackup.found(this) }
+                .onFailure { AppLog.w("ConfigBackup: not read: ${it.message}") }.getOrDefault(emptyList())
+            val stick = com.andrerinas.openheadunit.utils.UsbStickExport.stickRoots(this).isNotEmpty()
+            runOnUiThread { if (!isFinishing) showBackups(found, stick) }
+        }.start()
+    }
+
+    /** The backups found on the stick: the only one at once, else a list, newest first. */
+    internal fun showBackups(found: List<com.andrerinas.openheadunit.utils.ConfigBackup.Found>, stick: Boolean) {
+        when {
+            found.isEmpty() -> Toast.makeText(this, if (stick) R.string.backup_none else R.string.backup_no_stick, Toast.LENGTH_LONG).show()
+            found.size == 1 -> showRestore(found[0])
+            else -> pickOne(R.string.backup_pick, found.map { backupLabel(it.summary) }, -1) { showRestore(found[it]) }
+        }
+    }
+
+    private fun backupDate(savedAt: Long): String =
+        java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT,
+            resources.configuration.locales[0]).format(java.util.Date(savedAt))
+
+    private fun backupLabel(s: com.andrerinas.openheadunit.utils.ConfigBackup.Summary): String =
+        getString(R.string.backup_item, backupDate(s.savedAt), shownVersion(s.version))
+
+    private fun shownVersion(version: String) = version.removeSuffix("-debug").removeSuffix("-phone")
+
+    /**
+     * What a backup holds, ticked to be put back: the settings with the phones', and what was
+     * learned of the car. Restore stays greyed out with nothing ticked.
+     */
+    internal fun showRestore(found: com.andrerinas.openheadunit.utils.ConfigBackup.Found): androidx.appcompat.app.AlertDialog {
+        val s = found.summary
+        if (s.newer) {
+            return MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
+                .setTitle(R.string.backup_restore_title)
+                .setMessage(R.string.backup_newer)
+                .setPositiveButton(android.R.string.ok, null)
+                .showLarge()
+                .apply { findViewById<TextView>(android.R.id.message)?.textSize = 22f }
+        }
+        var dialog: androidx.appcompat.app.AlertDialog? = null
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+        }
+        box.addView(TextView(this).apply {
+            text = getString(R.string.backup_restore_message, backupDate(s.savedAt), shownVersion(s.version))
+            textSize = 20f
+            setTextColor(ContextCompat.getColor(context, R.color.da_muted))
+            setPadding(0, 0, 0, dp(12))
+        })
+        val parts = mutableListOf<android.widget.CheckBox>()
+        fun option(title: Int, detail: String): android.widget.CheckBox {
+            val check = android.widget.CheckBox(this).apply {
+                setText(title)
+                isChecked = true
+                textSize = 22f
+                minimumHeight = dp(64)
+                setTextColor(ContextCompat.getColor(context, R.color.da_text))
+                buttonTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.da_accent))
+                setOnCheckedChangeListener { _, _ ->
+                    dialog?.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.isEnabled = parts.any { it.isChecked }
+                }
+            }
+            parts += check
+            box.addView(check)
+            box.addView(TextView(this).apply {
+                text = detail
+                textSize = 18f
+                setTextColor(ContextCompat.getColor(context, R.color.da_muted))
+                // Under the box's text, not under the box itself.
+                setPadding(dp(44), 0, 0, dp(12))
+            })
+            return check
+        }
+        val settingsPart = option(R.string.backup_part_settings, getString(R.string.backup_part_settings_detail, s.phones))
+        val learnedPart = option(R.string.backup_part_learned,
+            getString(R.string.backup_part_learned_detail, s.mapsTrips, s.otherTrips, s.capacitySamples))
+        dialog = MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
+            .setTitle(R.string.backup_restore_title)
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton(R.string.backup_restore_button) { _, _ ->
+                restoreBackup(found, buildSet {
+                    if (settingsPart.isChecked) add(com.andrerinas.openheadunit.utils.ConfigBackup.Part.SETTINGS)
+                    if (learnedPart.isChecked) add(com.andrerinas.openheadunit.utils.ConfigBackup.Part.LEARNED)
+                })
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .showLarge()
+        lastPopup = dialog
+        return dialog
+    }
+
+    /** [parts] of the backup put back, then what reads them told, as after a reset of the settings. */
+    private fun restoreBackup(found: com.andrerinas.openheadunit.utils.ConfigBackup.Found,
+                              parts: Set<com.andrerinas.openheadunit.utils.ConfigBackup.Part>) {
+        if (parts.isEmpty()) return
+        val withSettings = com.andrerinas.openheadunit.utils.ConfigBackup.Part.SETTINGS in parts
+        // The dongle option holds the car's Bluetooth back while it is on: given back, then taken
+        // again if the settings have it on.
+        if (withSettings && settings.dongleBluetoothGuard) {
+            com.andrerinas.openheadunit.utils.DongleBluetoothGuard.onSettingChanged(this, false)
+        }
+        val outcome = runCatching { com.andrerinas.openheadunit.utils.ConfigBackup.restore(this, found.json, parts) }
+            .onFailure { AppLog.w("ConfigBackup: not restored: ${it.message}") }
+            .getOrDefault(com.andrerinas.openheadunit.utils.ConfigBackup.Outcome.PARTLY)
+        if (withSettings) {
+            // Whatever came of it, what keeps a copy of the settings follows them as they are now.
+            if (settings.dongleBluetoothGuard) com.andrerinas.openheadunit.utils.DongleBluetoothGuard.onSettingChanged(this, true)
+            Settings.syncAutoStartOnBootToDeviceStorage(this, Settings.startsWithCar(this))
+            Settings.syncAutoStartOnUsbToDeviceStorage(this, settings.autoStartOnUsb)
+            Settings.syncAutoStartBtMacsToDeviceStorage(this, settings.autoStartBluetoothDeviceMacs)
+            AppLog.init(settings, applicationContext)
+        }
+        if (outcome == com.andrerinas.openheadunit.utils.ConfigBackup.Outcome.NOT_READ) {
+            Toast.makeText(this, R.string.backup_restore_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (withSettings) {
+            appliesOnReconnect()
+            // With every option that records trips off, the trip under way goes, as when they are turned off.
+            learningOptionOff(false)
+        }
+        com.andrerinas.openheadunit.vehicle.Mg4EnergyProvider.refresh()
+        com.andrerinas.openheadunit.vehicle.Mg4EnergyReporter.resend()
+        val restored = outcome == com.andrerinas.openheadunit.utils.ConfigBackup.Outcome.RESTORED
+        Toast.makeText(this, if (restored) R.string.backup_restored else R.string.backup_restore_partly, Toast.LENGTH_LONG).show()
+        recreate()
+    }
+
     /** The warning shown before the experimental option to keep the car's Wi-Fi is turned on. */
     internal fun keepCarWifiDialog(): androidx.appcompat.app.AlertDialog =
         MaterialAlertDialogBuilder(this, R.style.DarkAlertDialog)
@@ -1403,19 +1813,7 @@ class DaSettingsActivity : BaseActivity() {
      * Shows a dialog without bringing back the status bar and the car's sidebar: its window is
      * made full screen before it can take the focus, as the settings screen itself is.
      */
-    private fun MaterialAlertDialogBuilder.showImmersive(): androidx.appcompat.app.AlertDialog {
-        val dialog = create()
-        val window = dialog.window
-        window?.setFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        dialog.show()
-        largeTitle(dialog)
-        window?.let {
-            SystemUI.applyWindow(it, Settings.FullscreenMode.IMMERSIVE)
-            it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        }
-        return dialog
-    }
+    private fun MaterialAlertDialogBuilder.showImmersive(): androidx.appcompat.app.AlertDialog = showLarge()
 
     private fun yesNo(on: Boolean, onChange: (Boolean) -> Unit): View =
         choices(listOf(getString(R.string.dset_no), getString(R.string.dset_yes)), if (on) 1 else 0) { onChange(it == 1) }
@@ -1586,9 +1984,30 @@ internal fun largeTitle(dialog: android.app.Dialog) {
     dialog.findViewById<android.widget.TextView>(androidx.appcompat.R.id.alertTitle)?.textSize = 32f
 }
 
-/** Shows the dialog with a title sized for the car's screen. */
+/**
+ * Shows the dialog with a title sized for the car's screen, without bringing back the status bar
+ * and the car's sidebar.
+ */
 internal fun com.google.android.material.dialog.MaterialAlertDialogBuilder.showLarge(): androidx.appcompat.app.AlertDialog =
-    show().also { largeTitle(it) }
+    create().also { showFullScreen(it); largeTitle(it) }
+
+/**
+ * Shows [dialog] full screen, as the settings screen is: its window is made immersive before it
+ * can take the focus, so the bars never come back while it is open.
+ */
+internal fun showFullScreen(dialog: android.app.Dialog) {
+    val window = dialog.window
+    window?.setFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+    dialog.show()
+    window?.let {
+        SystemUI.applyWindow(it, Settings.FullscreenMode.IMMERSIVE)
+        it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+    }
+}
+
+/** A learning's popup, as a share of the screen's width. */
+private const val POPUP_WIDTH = 0.98f
 
 /** Below this many trips informing a coefficient, the screen says there is little data. */
 private const val LEARN_FEW_TRIPS = 3

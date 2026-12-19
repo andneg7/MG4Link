@@ -13,6 +13,8 @@
         <package android:name="com.google.android.projection.gearhead" />
         <package android:name="app.mg4dash" />
         <package android:name="com.mg4.launcher" />
+        <!-- The car's own USB switch to Android Auto mode (#115). -->
+        <package android:name="com.yfve.server.devicemanager" />
         <!-- Speech engines, and Aptoide, where the Google voice is installed from (#71, #100). -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
@@ -65,7 +67,7 @@
     <!-- Held too: a receiver that demands it from the sender then gets MG4Link's broadcast (#78). -->
     <uses-permission android:name="com.allgo.app.androidauto.permission.SESSION_STATE" />
 
-    <!-- Apps signed like MG4Link (platform key) show the Android Auto picture in a tile (#82). -->
+    <!-- Restricted to same-signature clients in the USB edition. -->
     <permission
         android:name="com.allgo.app.androidauto.permission.PROJECTION_TILE"
         android:protectionLevel="signature" />
@@ -350,6 +352,7 @@
             </intent-filter>
         </receiver>
 
+        <!-- Keep the map surface protected by signature in the USB edition. -->
         <service
             android:name=".aap.ProjectionTileService"
             android:exported="true"
