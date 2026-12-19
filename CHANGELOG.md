@@ -1,6 +1,13 @@
 # MG4Link USB 2.3.1-usb.8 (2271) - candidate
 
-- Based on upstream beta17; wired-only projection, fullscreen, Atlas and fork-only OTA retained. Map tile and cluster yield remain signature restricted.
+Compared with USB.7 (USB.5 recovery), based on upstream beta17:
+
+- Cable and USB adapter: when the head unit can switch the device to Android Auto itself and MG4Link is listening, let the car go first. If the device is still in normal USB mode, MG4Link checks after two seconds.
+- Full screen is still the default. The Android Auto display settings can keep the car's top bar; settings dialogs no longer bring the bars back.
+- Instrument cluster: softer map edge and more visible artwork. An authorized client may yield Media or Navigation independently. Atlas and MG4Dash map tile support stay in place with the signature permission.
+- Arrival battery and consumption learning: separate learning for Google Maps and other navigation apps, plus MG4Dash True SOC when active.
+- USB backup/restore for settings, profiles and learning. The backup can include an ABRP token; keep it private.
+- USB-only projection, hands-free Bluetooth and the fork's separate USB updater are retained. No in-car test or OTA publication for this candidate.
 
 # MG4Link 2.3.1-beta17
 
