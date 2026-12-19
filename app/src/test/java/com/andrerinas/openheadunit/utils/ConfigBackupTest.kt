@@ -275,7 +275,8 @@ class ConfigBackupTest {
         assertTrue(settings.allowedDevices.isEmpty())
         assertEquals(Settings.NightMode.AUTO, settings.nightMode)
         assertFalse(settings.phoneProfiles)
-        assertTrue(Settings.startsWithCar(app))
+        // Restoring an upstream backup cannot enable wireless auto-start on this variant.
+        assertFalse(Settings.startsWithCar(app))
         // A phone connecting finds nothing that stops it.
         assertNull(PhoneIdentity.learned(app, "id:42"))
         prefs(Settings.PREFS_NAME).edit().putBoolean(Settings.KEY_PHONE_PROFILES, true).commit()

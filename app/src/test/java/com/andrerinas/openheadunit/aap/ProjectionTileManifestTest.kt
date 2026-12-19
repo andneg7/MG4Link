@@ -7,7 +7,7 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** #107: any app can lend a tile, whatever its signing key; the permission it declares is open to all. */
+/** The USB variant keeps access to the navigation surface signature-protected. */
 class ProjectionTileManifestTest {
     private fun elements(tag: String): List<Element> {
         // Unit tests run from the module's folder.
@@ -16,17 +16,16 @@ class ProjectionTileManifestTest {
         return (0 until nodes.length).map { nodes.item(it) as Element }
     }
 
-    @Test fun `the tile's permission is open to any app that declares it`() {
+    @Test fun `the tile permission is signature-protected`() {
         val permission = elements("permission").firstOrNull { it.getAttribute("android:name") == ProjectionTileService.PERMISSION }
         assertNotNull("${ProjectionTileService.PERMISSION} is not declared", permission)
-        assertEquals("normal", permission!!.getAttribute("android:protectionLevel"))
+        assertEquals("signature", permission!!.getAttribute("android:protectionLevel"))
     }
 
-    /** Android 9 does not grant a normal permission to an app installed before MG4Link: binding needs none. */
-    @Test fun `binding the tile service needs no permission`() {
+    @Test fun `binding the tile service requires the signature permission`() {
         val service = elements("service").firstOrNull { it.getAttribute("android:name") == ".aap.ProjectionTileService" }
         assertNotNull("the tile service is not declared", service)
-        assertEquals("", service!!.getAttribute("android:permission"))
+        assertEquals(ProjectionTileService.PERMISSION, service!!.getAttribute("android:permission"))
         assertEquals("true", service.getAttribute("android:exported"))
     }
 }
