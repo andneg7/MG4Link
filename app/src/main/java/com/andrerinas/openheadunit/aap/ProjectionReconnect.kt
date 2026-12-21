@@ -11,6 +11,10 @@ object ProjectionReconnect {
         if (!manager.isConnected) return
         AppLog.i("ProjectionReconnect: reconnecting USB to apply $what")
         // The service reopens the existing USB link after transport teardown.
-        manager.disconnect(sendByeBye = true, isUserExit = false)
+        manager.disconnect(
+            sendByeBye = true,
+            isUserExit = false,
+            byeByeReason = com.andrerinas.openheadunit.aap.protocol.proto.Control.ByeByeReason.DEVICE_SWITCH
+        )
     }
 }

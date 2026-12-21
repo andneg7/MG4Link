@@ -164,7 +164,11 @@ class AapService : Service(), UsbReceiver.Listener {
         com.andrerinas.openheadunit.hud.ClusterGuidanceOverlay(this) { com.andrerinas.openheadunit.hud.ClusterGuidance.on(App.provide(this).settings) }
     }
     private val clusterMedia by lazy {
-        com.andrerinas.openheadunit.hud.ClusterMediaOverlay(this) { App.provide(this).settings.clusterMedia }
+        com.andrerinas.openheadunit.hud.ClusterMediaOverlay(
+            this,
+            enabled = { App.provide(this).settings.clusterMedia },
+            musicViaBluetooth = { App.provide(this).settings.musicViaBluetooth },
+        )
     }
 
     private val settingsPreferenceListener =
@@ -292,6 +296,10 @@ class AapService : Service(), UsbReceiver.Listener {
     private var preemptingWirelessForUsb = false
     private var presentUsbPhoneJob: Job? = null
 
+    /** Set on ACTION_SHUTDOWN so teardown never schedules a reconnect or USB bus reset. */
+    @Volatile
+    private var shuttingDown = false
+
     /**
      * Set when the phone sends VIDEO_FOCUS_NATIVE (user tapped "Exit" in AA).
      * Suppresses [scheduleReconnectIfNeeded] so we don't try to reconnect to a
@@ -404,7 +412,7 @@ class AapService : Service(), UsbReceiver.Listener {
     private fun onAaMediaMetadataFromPhone(meta: MediaPlayback.MediaMetaData) {
         if (isDestroying) return
         lastAaMediaMetadata = meta
-        clusterMedia.onMetadata(meta.song, meta.artist,
+        clusterMedia.onMetadata(meta.song, meta.album, meta.artist,
             if (meta.hasAlbumArt() && !meta.albumArt.isEmpty) meta.albumArt.toByteArray() else null,
             if (meta.hasDurationSeconds()) meta.durationSeconds.toLong() and 0xFFFFFFFFL else 0L)
         // Avoid showing a previous track's art with new title/artist until decode finishes.
@@ -728,6 +736,8 @@ class AapService : Service(), UsbReceiver.Listener {
                 }
                 Intent.ACTION_SHUTDOWN -> {
                     AppLog.i("WakeDetect: SHUTDOWN (system shutting down, not hibernating)")
+                    shuttingDown = true
+                    cancelUsbReconnect()
                     // The stop is timed from here for the start reserve of the next drive.
                     com.andrerinas.openheadunit.vehicle.DriveStart.carGoingOff()
                     // The trip under way is written now: the next boot ends it with nothing lost.
@@ -754,6 +764,7 @@ class AapService : Service(), UsbReceiver.Listener {
      * a long time, or an OEM boot/ACC intent was received by the dynamic receiver).
      */
     private fun onHibernateWake(trigger: String) {
+        shuttingDown = false
         // Debounce: don't re-trigger within 10 seconds (covers BootCompleteReceiver + this)
         val now = SystemClock.elapsedRealtime()
         if (now - lastWakeHandledTimestamp < 10_000) {
@@ -807,7 +818,8 @@ class AapService : Service(), UsbReceiver.Listener {
 
     override fun onCreate() {
         super.onCreate()
-        AppLog.i("AapService creating...")
+        shuttingDown = false
+        AppLog.i("AapService creating... (${AppLog.versionBanner()})")
         PhoneProfiles.onPhoneKnown = { serviceScope.launch { onSessionPhoneKnown() } }
         Mg4DashContract.publishCarPullDown(this, App.provide(this).settings.carPullDownOverAndroidAuto)
         climateHeld = climateHoldActive()
@@ -1050,11 +1062,15 @@ class AapService : Service(), UsbReceiver.Listener {
         commManager.onAudioFocusStateChanged = { isPlaying ->
             updateMediaSessionState(isPlaying)
         }
+        commManager.onPermanentAudioFocusLoss = {
+            clusterMedia.onOtherAudioSource("audio focus loss")
+        }
 
         // Wi‑Fi music: the car's media source is taken when the phone starts playing, not here —
         // a connection alone (or a probe that never becomes a session) must not stop the radio.
         commManager.onMediaPlaybackStarted = {
             aaMusicStartedAtMs = SystemClock.elapsedRealtime()
+            clusterMedia.onPlaybackStarted()
             claimCarMediaSourceForAndroidAuto("music started")
         }
         commManager.onSpeechEndedDuringMedia = { checkCarSourceAfterPrompt() }
@@ -1558,7 +1574,7 @@ class AapService : Service(), UsbReceiver.Listener {
             AppLog.i("AapService: Manual USB exit; waiting for a new attach or a manual request")
         }
 
-        scheduleUsbReconnect(state, endedOverUsb)
+        if (!shuttingDown && !state.suppressReconnect) scheduleUsbReconnect(state, endedOverUsb)
     }
 
     private fun cancelUsbReconnect() {
@@ -1568,6 +1584,7 @@ class AapService : Service(), UsbReceiver.Listener {
 
     private fun scheduleUsbReconnect(state: CommManager.ConnectionState.Disconnected, endedOverUsb: Boolean) {
         cancelUsbReconnect()
+        if (shuttingDown || state.suppressReconnect) return
         if (!UsbLinkResetPolicy.shouldRetry(
                 lastWasUsb = settings.lastConnectionType == Settings.CONNECTION_TYPE_USB,
                 userExit = state.isUserExit || userExitedAA,
@@ -1583,7 +1600,7 @@ class AapService : Service(), UsbReceiver.Listener {
             // Let the dongle re-enumerate and let CommManager release the old handle/decoders.
             delay(USB_RECONNECT_DELAY_MS)
             commManager.awaitDisconnectComplete()
-            if (userExitedAA || commManager.isBusy || isSwitchingToAccessory.get()) return@launch
+            if (shuttingDown || userExitedAA || commManager.isBusy || isSwitchingToAccessory.get()) return@launch
             val accessory = if (endedOverUsb) {
                 pluggedUsbPhone()?.takeIf { UsbDeviceCompat.isInAccessoryMode(it) }
             } else null
@@ -1596,7 +1613,7 @@ class AapService : Service(), UsbReceiver.Listener {
                 }
                 if (reset) delay(UsbLinkResetPolicy.RESCAN_MS)
             }
-            if (!userExitedAA && !commManager.isBusy && !isSwitchingToAccessory.get()) {
+            if (!shuttingDown && !userExitedAA && !commManager.isBusy && !isSwitchingToAccessory.get()) {
                 checkAlreadyConnectedUsb(force = true)
             }
         }
@@ -1909,6 +1926,7 @@ class AapService : Service(), UsbReceiver.Listener {
         mediaNotification.cancel()
         commManager.onAaMediaMetadata = null
         commManager.onAaPlaybackStatus = null
+        commManager.onPermanentAudioFocusLoss = null
         commManager.onUsbHandshakeFailed = null
         settingsPrefs?.unregisterOnSharedPreferenceChangeListener(settingsPreferenceListener)
         PhoneProfiles.stopListening(this, phoneSettingsListener)
@@ -2304,6 +2322,7 @@ class AapService : Service(), UsbReceiver.Listener {
      * @param afterWirelessPreempt Internal: second pass after [preemptWirelessForUsb].
      */
     private fun checkAlreadyConnectedUsb(force: Boolean = false, afterWirelessPreempt: Boolean = false) {
+        if (shuttingDown) return
         val settings = App.provide(this).settings
         if (isSwitchingToAccessory.get()) return
 
@@ -2482,8 +2501,6 @@ class AapService : Service(), UsbReceiver.Listener {
         }
     }
 
-    @Volatile private var lastUsbLinkResetMs = 0L
-
     /** The last session that started carried Android Auto over the cable. */
     @Volatile private var lastSessionOverUsb = false
     /** When the phone's music last started over Wi-Fi (elapsedRealtime), for [restoreCarHandsFreeSoon]. */
@@ -2513,6 +2530,7 @@ class AapService : Service(), UsbReceiver.Listener {
      * so a phone that does not come back this way cannot loop.
      */
     private fun resetDeadUsbLink(device: UsbDevice) {
+        if (shuttingDown) return
         if (!UsbDeviceCompat.isInAccessoryMode(device)) return
         val now = SystemClock.elapsedRealtime()
         val name = UsbDeviceCompat(device).uniqueName
@@ -2523,6 +2541,8 @@ class AapService : Service(), UsbReceiver.Listener {
         lastUsbLinkResetMs = now
         serviceScope.launch(Dispatchers.IO) {
             delay(UsbLinkResetPolicy.SETTLE_MS)
+            commManager.awaitDisconnectComplete()
+            if (shuttingDown || commManager.isBusy) return@launch
             AppLog.w("USB handshake failed on $name: the phone no longer uses this cable link - resetting it, as unplugging does")
             if (!frameworkUsbReset(device) && !resetAccessoryUsbDevice(device)) return@launch
             // A reset that brings the phone back unchanged sends no attach event: look again.
@@ -2848,7 +2868,11 @@ class AapService : Service(), UsbReceiver.Listener {
         AppLog.i("AapService: shutdown with a live session — closing it now, while the link still works.")
         Thread {
             try {
-                commManager.disconnectForLinkLoss(LINK_LOSS_TEARDOWN_BUDGET_MS)
+                commManager.disconnectForLinkLoss(
+                    LINK_LOSS_TEARDOWN_BUDGET_MS,
+                    byeByeReason = com.andrerinas.openheadunit.aap.protocol.proto.Control.ByeByeReason.DEVICE_SWITCH,
+                    suppressReconnect = true
+                )
                 AppLog.i(
                     "AapService: link-loss teardown finished in " +
                         "${SystemClock.elapsedRealtime() - startedAt}ms"
@@ -3551,6 +3575,9 @@ class AapService : Service(), UsbReceiver.Listener {
          * before the process dies.
          */
         var killProcessOnDestroy: Boolean = false
+
+        /** When the cable link was last reset (elapsedRealtime), see [UsbLinkResetPolicy]. */
+        @Volatile internal var lastUsbLinkResetMs = 0L
 
         private const val BOOT_START_NOTIFICATION_ID = 42
         private const val PROJECTION_LAUNCH_NOTIFICATION_ID = 43

@@ -1,3 +1,24 @@
+# MG4Link USB 2.3.1-usb.9 (2276)
+
+Base upstream stabile 2.3.1 (ce2e50d9ee2449bc4d6a25a05525928ec5132e8c), integrata sul ramo USB.8. Android 9 API 28, pacchetto AllGo invariato, stessa firma verificata dalla CI. Non ripristina proiezione wireless nativa, Bluetooth ACL autostart, hotspot o AAP TCP. Cavo e dongle USB, HFP/A2DP, Wi-Fi Internet e Atlas rimangono supportati.
+
+Verifiche richieste: controllo USB-only e localizzazione, test Gradle carDebug, assembleCarRelease, firma e verifica certificato e SHA-256. Pubblicazione OTA esclusivamente dopo il successo della build. Nessun test fisico su SWI68 R67 per questa versione.
+
+Prima prova a veicolo fermo: cavo, dongle, uscita e riconnessione USB, cambio fullscreen live e mappa Atlas; verifica che scollegando USB con Bluetooth attivo non compaia la proiezione. In caso di problemi, usare Disinstalla aggiornamenti per ripristinare AllGo.
+
+## Compilazione
+
+```sh
+python3 scripts/check_usb_variant.py
+python3 scripts/check_localization.py
+MG4LINK_RELEASE=1 ./gradlew :app:assembleCarRelease
+bash scripts/sign_car_apk.sh 2.3.1-usb.9
+```
+
+Per gli aggiornamenti OTA usare soltanto il tag del fork v2.3.1-usb.9 e gli asset MG4Link_2.3.1-usb.9.apk e .apk.sha256. La release non viene resa latest per evitare interferenze con i canali upstream. Il client verifica versione, pacchetto, hash e firma. L'installazione richiede conferma.
+
+## Documentazione delle versioni precedenti
+
 # MG4Link USB 2.3.1-usb.5 (2261)
 
 Variante di prova del fork andneg7/MG4Link, basata sulla beta7 upstream (4df7e46b737a54ad15fb502d14f221f5216314ed). Mantiene package ID, integrazione AllGo/Atlas, gestione USB/AOA e HFP/A2DP. Nessun avvio automatico da Bluetooth ACL, handshake wireless, hotspot per Android Auto o sessione AAP TCP. Eventuali vecchie richieste di riconnessione provano solo USB. L’opzione Internet Wi-Fi della vettura durante una sessione USB resta separata. La variante non interroga il canale OTA ufficiale: usa solo le release USB del fork.

@@ -49,4 +49,11 @@ yield_receiver = service.split('IntentFilter(com.andrerinas.openheadunit.hud.Clu
 assert 'ProjectionTileService.PERMISSION' in yield_receiver
 assert 'CarUsbSwitch.goesFirst(this)' in read('app/UsbAttachedActivity.kt')
 assert 'USB_ATTACH_FALLBACK_DELAY_MS = 2000L' in service
+assert 'if (shuttingDown || state.suppressReconnect) return' in service
+assert 'commManager.awaitDisconnectComplete()' in service
+reconnect=read('aap/ProjectionReconnect.kt')
+assert 'ByeByeReason.DEVICE_SWITCH' in reconnect
+assert 'ACTION_NATIVE_AA_POKE' not in reconnect and 'BluetoothHelper' not in reconnect
+assert 'suppressReconnect = true' in service
+assert 'disconnectForLinkLoss(CLOSE_SESSION_MS, Control.ByeByeReason.DEVICE_SWITCH, true)' in read('ota/OtaPackageReplacedReceiver.java')
 print('USB-only source checks passed: manifest, USB/TCP entry points, Atlas components, preferences and OTA UI')
