@@ -123,6 +123,11 @@ object AppLog {
                 writer = open(next)
                 file = next
                 bytesInFile = 0
+                val banner = synchronized(dateFormat) { dateFormat.format(java.util.Date()) } +
+                    " [$TAG:I] ${versionBanner()} (log rolled over)"
+                writer.write(banner)
+                writer.newLine()
+                bytesInFile += banner.length + 1
             }
 
             private fun open(target: IoFile) =
@@ -204,6 +209,7 @@ object AppLog {
             appLogFileLogger = Logger.File(logFile)
             LOGGER = appLogFileLogger!!
             lastAppLogFile = logFile
+            appLogFileLogger?.println(Log.INFO, TAG, versionBanner())
         } catch (e: IOException) {
             appLogFileLogger = null
             LOGGER = Logger.Android()
@@ -225,6 +231,12 @@ object AppLog {
     val isCapturing: Boolean get() = appLogFileLogger != null
 
     const val TAG = "OPENHU"
+
+    /** Build version header logged at service start and at the top of every capture file. */
+    fun versionBanner(): String =
+        "MG4Link ${com.andrerinas.openheadunit.BuildConfig.VERSION_NAME} " +
+            "(${com.andrerinas.openheadunit.BuildConfig.VERSION_CODE}, " +
+            "${com.andrerinas.openheadunit.BuildConfig.BUILD_TYPE})"
     // LOG_LEVEL constants should not longer be needed because we check the setting directly.
     val LOG_VERBOSE get() = LOG_LEVEL <= Log.VERBOSE
     val LOG_DEBUG get() = LOG_LEVEL <= Log.DEBUG
@@ -288,6 +300,8 @@ object AppLog {
     internal fun maskAddresses(msg: String): String = msg.replace(macAddress, "$1:XX:XX:XX")
 
     private val ssidValue = Regex("(?i)(ssid\\s*[=:]\\s*)(?!false\\b|true\\b)[^,\\s]+")
+    /** A USB device's serial number, as Android describes the device or as the car's modem names itself. */
+    private val serialValue = Regex("(?i)(serialNumber\\s*[=:]\\s*|_SN:)(?!null\\b)[^,\\s\\])]+")
     private val hiddenValues = java.util.concurrent.CopyOnWriteArraySet<String>()
 
     /** A name that must not reach the log files, a phone's or a Wi-Fi network's. */
@@ -297,7 +311,7 @@ object AppLog {
 
     /** What log files may keep of a line: they are on shared storage, and posted on GitHub. */
     internal fun maskPrivate(msg: String): String {
-        var masked = maskAddresses(msg).replace(ssidValue, "$1[hidden]")
+        var masked = maskAddresses(msg).replace(ssidValue, "$1[hidden]").replace(serialValue, "$1[hidden]")
         for (value in hiddenValues) masked = masked.replace(value, "[hidden]")
         return masked
     }
