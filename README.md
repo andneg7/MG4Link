@@ -1,369 +1,115 @@
-# MG4Link
+# MG4Link USB — Android Auto per MG4
 
-**Wireless Android Auto for the MG4's screen**, built for the car. It replaces the car's own
-Android Auto, connects by itself when you get in, and gives Google Maps your MG4's battery so Maps
-can plan your charging stops.
+**Variante USB-only per l'infotainment MG4**, derivata da MG4Link 2.3.1 stabile. Progettata per chi preferisce Android Auto via cavo dati o tramite dongle USB, senza attivare la proiezione wireless nativa dell'auto.
 
-> Latest stable version: **2.3.0** ([releases](https://github.com/Skittle6938/MG4Link/releases)). Betas come first: turn on *Also check beta releases* in Settings to get them.
+**Ultima versione USB: [2.3.1-usb.9 (2276)](https://github.com/andneg7/MG4Link/releases/tag/v2.3.1-usb.9)** · [Scarica APK](https://github.com/andneg7/MG4Link/releases/download/v2.3.1-usb.9/MG4Link_2.3.1-usb.9.apk) · [SHA-256](https://github.com/andneg7/MG4Link/releases/download/v2.3.1-usb.9/MG4Link_2.3.1-usb.9.apk.sha256) · [English](#english)
 
-> Community fork of [DiAuto](https://github.com/shihabal3amri/DiAuto) (AGPL-3.0), via
-> [merthankaraman/DiAuto-MG4](https://github.com/merthankaraman/DiAuto-MG4), maintained separately
-> for the MG4 (SWI69 head unit) with its own version line. MG4 data comes from the vendored
-> [EVHardware](https://github.com/malys/EVHardware) library (PolyForm Noncommercial 1.0.0,
-> copied through [fatihdonmezdev/MG4ABRP](https://github.com/fatihdonmezdev/MG4ABRP)). For Apple CarPlay, use
-> **DiPlay-MG4** instead (do not run both at once).
+> [!NOTE]
+> Questa pagina descrive l'edizione USB-only attualmente distribuita da questo fork. Il codice USB aggiornato è nel ramo **[mg4link-usb](https://github.com/andneg7/MG4Link/tree/mg4link-usb)**; il ramo `main` conserva il codice della precedente base wireless e non va usato per compilare la variante USB.
 
-> [!WARNING]
-> **Built-in wireless Android Auto does not work on SWI68 R46, SWI69 R21, SWI131 R05, SWI132 R29
-> and SWI165 R11.** This is a limitation of the car's firmware.
->
-> **Built-in wireless Android Auto confirmed working:** SWI68 [R63](https://github.com/Skittle6938/MG4Link/issues/76#issuecomment-7229247881),
-> [R67](https://github.com/Skittle6938/MG4Link/issues/6#issuecomment-6629174304) and [R71](https://github.com/Skittle6938/MG4Link/issues/35),
-> SWI69 R45, and SWI132 [R43](https://github.com/Skittle6938/MG4Link/issues/30#issuecomment-7047467554).
->
-> If a newer firmware is available for your head unit, you can install it yourself using the
-> [video guides below](#updating-an-older-infotainment-firmware). If you prefer, ask your dealer
-> whether they can do the update for you.
->
-> You can also try a **USB cable** or a **USB wireless Android Auto dongle**.
+## Caratteristiche
 
-### Updating an older infotainment firmware
+### Connessione USB-only
 
-Ciro “Kankunen” Cunato’s videos show how to update the infotainment firmware yourself with a USB
-stick and how to regain access to developer mode afterward.
+- Android Auto tramite cavo dati USB o adattatore wireless compatibile collegato alla porta USB dell'auto.
+- Avvio quando viene rilevato un dispositivo USB compatibile; riconnessione USB dopo la chiusura della sessione precedente, senza fallback wireless.
+- Niente avvio della proiezione tramite Bluetooth dell'auto, server AAP TCP, handshake wireless nativo o hotspot dedicato ad Android Auto.
+- Vivavoce Bluetooth (HFP), gestione audio Bluetooth (A2DP) e accesso Internet tramite Wi-Fi dell'infotainment mantenuti separati dalla proiezione.
+- La versione USB.9 migliora la procedura di chiusura del collegamento e impedisce i tentativi di riconnessione USB durante lo spegnimento o il riavvio OTA.
 
-1. [Update the MG4 firmware using a USB stick](https://youtu.be/Vxz-bg7UuNo)
-2. [Find and re-enable developer mode](https://youtu.be/vcSrf5ON90U)
+### Schermo e integrazione con l'auto
 
-<p align="center"><img src="docs/screenshots/tutorial_1.png" width="800" alt="MG4Link first-start tutorial"></p>
+- Android Auto a schermo intero all'avvio come impostazione predefinita, con possibilità di mantenere la barra superiore del veicolo.
+- Gesto a due dita per alternare le modalità; ridimensionamento in tempo reale quando la risoluzione negoziata lo consente, altrimenti riconnessione USB.
+- La modalità fullscreen riguarda solo la finestra Android Auto, non modifica globalmente il launcher.
+- Visualizzazione musicale sul quadro strumenti compatibile: copertina, album, artista, titolo scorrevole e stato di pausa.
+- Mappa aggiuntiva e navigazione avanzata sul quadro compatibile; le due modalità di navigazione del quadro sono alternative.
+- Modalità giorno/notte, sincronizzata con MG4 Dash quando disponibile e configurata.
 
-## What it does
+### Google Maps, batteria e ricarica
 
-### Android Auto, wireless and automatic
-- Once your phone is paired with the car over Bluetooth, it joins the car's own Wi-Fi hotspot and
-  Android Auto starts by itself every trip. A USB cable works too: a phone already plugged in when
-  the car starts connects over USB, ahead of wireless.
-- *Settings → Connection → Start with the car* sets what happens when you get in:
-  - **Yes**: the phone connects and Android Auto takes the screen.
-  - **In the background**: the phone connects without taking the screen, and Android Auto shows up
-    at once as the Android Auto source in other launchers such as MG4 Dash. Open it with the car's
-    Android Auto button.
-  - **No**: nothing connects wirelessly until you open MG4Link.
+- Integrazione dei dati del veicolo con Google Maps: stato di carica, autonomia e previsioni della batteria all'arrivo e alle soste di ricarica.
+- Margini di carica configurabili per destinazione e soste; impostazioni per telefono.
+- Apprendimento dei consumi sui viaggi guidati, separato tra Google Maps e altre app di navigazione.
+- Supporto al True SOC di MG4 Dash quando attivo.
+- Preriscaldamento batteria prima della ricarica, ove supportato dal veicolo e dal firmware e previa attivazione dell'opzione.
+- Integrazione facoltativa ABRP e registrazione dei viaggi quando abilitate.
+- Esportazione dei viaggi su USB e backup/ripristino di impostazioni, profili e dati appresi. Il backup può contenere dati dei telefoni e il token ABRP: conservarlo privatamente.
 
-  A phone plugged in over USB always connects, and takes the screen unless *In the background* is
-  chosen.
-- The car has a single Wi-Fi radio. When your phone connects over Bluetooth, MG4Link switches the
-  car's own Wi-Fi client off and restarts the hotspot, so Android Auto gets the whole radio (smooth
-  picture and sound). The client comes back once no phone is linked (after 10 s by default, 10 s to
-  5 min in *Settings → Connection* with *Advanced options* ticked at the bottom left). At a car start
-  with no phone linked, MG4Link switches it on, so the car joins its own Wi-Fi networks, such as your
-  home network.
-- The hotspot's 5 GHz channel is chosen automatically, or by you in *Settings → Connection* (advanced
-  options). The hotspot only comes up once your phone is linked over Bluetooth, and never at the
-  same time as the car's own Wi-Fi client.
-- Several phones can be listed in order of priority in *Settings → Connection*: when more than one
-  is linked over Bluetooth, the first of the list goes wireless. A phone on USB always comes first.
-- Two drivers, two phones: turn on *Settings → Connection → Settings for each phone*. Each phone then
-  keeps its own wireless Android Auto, *Start with the car* and display settings, the extra map and
-  where it shows included, and its own charging margins for Google Maps. Choose whose settings you change at the top of *Connection*, *Display* and
-  *Google Maps*.
-- Calls go through the car's hands-free. On SWI69, the car's call window no longer covers Android
-  Auto (SWI68 is still being looked at).
-- MG4Link installs as an **update of the car's original Android Auto app** (AllGo). The car's
-  launcher sees it as its Android Auto: the Android Auto tile works and the media card shows the
-  song, artist and cover.
-- Steering wheel keys work as with the original: previous / next, play / pause, voice assistant
-  (Google Assistant / Gemini) and the phone key.
+### Integrazione con Atlas Launcher e MG4 Dash
 
-<p align="center"><img src="docs/screenshots/settings_connection.png" width="800" alt="Settings, Connection tab"></p>
+MG4Link USB può fornire una seconda superficie cartografica a un'app compatibile.
 
-If the phone's own Wi-Fi hotspot is on, it can't join the car's: wireless Android Auto can't start, and MG4Link says so. Turn the hotspot off, or use the USB setup below.
+Per **Atlas Launcher** (`com.mg4.launcher`):
 
-### Internet in the car from the phone (Android Auto over USB)
-Many MG4s have their own 4G connection, but not in every country, and it comes with a monthly data
-allowance after which it stops. The phone can take over: with wireless Android Auto the car's Wi-Fi
-is busy being the hotspot your phone joins, but with Android Auto on the **USB cable** it is free.
-MG4Link then switches the car's Wi-Fi client on, and the car joins the networks it knows, such as
-your phone's Wi-Fi hotspot:
-1. Turn on your phone's Wi-Fi hotspot.
-2. Once, in the car's *Settings → Wi-Fi*, connect to that hotspot (the car remembers it).
-3. From then on, plug the phone in: Android Auto starts over USB and the car joins the hotspot by
-   itself. When the cable is unplugged, the car's Wi-Fi client goes off again, ready for wireless
-   Android Auto next time.
+1. Aprire **MG4Link → Google Maps → Mappa aggiuntiva → Dove mostrarla**.
+2. Scegliere **Altra app** (disponibile anche senza MG4 Dash installato).
+3. Ricollegare il cavo o il dongle per rinegoziare la superficie.
+4. Selezionare **Mappa** nel riquadro di navigazione di Atlas.
 
-The option is *Settings → Connection → Internet over the car's Wi-Fi (USB)*, on by default. Sharing the phone's
-internet over Bluetooth is not possible on the MG4: its Bluetooth stack has no network profile.
+La mappa aggiuntiva sul quadro e quella nell'app sono destinazioni alternative. L'accesso alla superficie e alle richieste di cessione del quadro richiede un client compatibile con la stessa firma e il permesso `PROJECTION_TILE`.
 
-### Google Maps as an EV trip planner
-- MG4Link sends Maps the battery level, range, consumption and the **real fast-charging power of your
-  MG4 version** (Standard 51 kWh, Comfort / Luxury / XPower 64 kWh, Extended Range 77 kWh). Maps
-  then shows the battery at arrival and adds charging stops to long routes.
-- The battery version comes from the car when it reports it, otherwise from your choice in
-  *Settings → Car*, advanced options (64 kWh by default, and Comfort can only be chosen by hand). The state of health
-  is measured while you drive, after about 15 % of charge used: until then the setting shows it as
-  being measured, and Maps is told 95 %. The usable capacity and the state of health can also be set
-  by hand, with a button to go back to automatic. The default capacities (49, 61 and 72.5 kWh) are
-  estimates of the energy between 100 % and 0 % shown by the car, not the battery's full usable
-  capacity, as the battery keeps a buffer (see the [appendix](#appendix-mg4-battery-capacities)).
-- **Consumption model for Maps:** instead of the car's average consumption, Maps gets a description
-  of the car: rolling and air resistance, outside temperature and climate power, refreshed every
-  30 s. Google's servers then work out each part of the route with the expected speed, traffic and
-  climb. The figures are estimates.
-- **Other Android Auto apps:** the battery level (%) and the car's own range (km) are also offered
-  on Android Auto's standard fuel sensor, the one behind the Car App Library's car hardware API
-  (`CarInfo`, energy level, which an app reads with Android Auto's `CAR_FUEL` permission). They
-  are the car's real figures, sent when the phone asks for that sensor. Which apps read them is up
-  to each app: none has been checked yet.
-- **Your own charging margins:** in *Settings → Google Maps*, type the minimum battery you want
-  when arriving at each charger (5 to 60 %) and the battery you want left at your destination (5 to
-  90 %). Maps plans its charging stops with them instead of Google's defaults: on a test route, a
-  30 % minimum moved the arrival at the second charger from 13 % to 30 %, and 40 % at the
-  destination gave 41 % instead of 31 %. The charger minimum applies at once to the route under way,
-  the destination target from the next route. *Automatic* leaves Google's own choice.
-- **Help tune the forecasts (off by default):** record a trip and share it, see
-  [Share your trips](#share-your-trips-to-improve-the-forecasts).
-- **Battery preheating before a charging stop** (off by default): when the next stop on the Maps
-  route is a charger (a charging stop Maps added, a charger you added, or your destination),
-  MG4Link turns battery heating on a set time before you arrive (30 min by default, 5 to 60 min)
-  and turns it off again if the route changes. It uses the battery
-  heating switch exactly as the car's own apps do, on every MG4 firmware MG4Link recognises.
+## Compatibilità
 
-<p align="center"><img src="docs/screenshots/settings_maps.png" width="800" alt="Settings, Google Maps tab"></p>
-
-### Share your trips to improve the forecasts
-
-The battery figure Google Maps shows at arrival depends on the description of your car that MG4Link
-sends it. That description is an estimate, and the only way to check it is to compare Maps' forecast
-with what really happens on real trips. **Record trips** does exactly that, and
-[issue #14, *Share your trips*](https://github.com/Skittle6938/MG4Link/issues/14) collects them.
-
-**What to expect.** With trips from more drivers (MG4 versions and batteries, temperatures, roads,
-driving styles) we can see where the forecast is already close, where it is too optimistic or too
-pessimistic, and correct the model for everyone. Some trips we have seen are already within a point
-or two; others are not, and we don't know enough yet. A forecast can't be exact: traffic, wind, rain
-and driving style change consumption a lot.
-
-**How to record trips**
-
-1. Update MG4Link, then turn on *Settings → Google Maps → Record trips for Maps*.
-2. Drive as usual, with Google Maps guiding you. MG4Link records each drive by itself, with the
-   battery forecasts Maps sends along the way, and keeps the ones that can check them. There is
-   nothing to start, stop or type.
-
-**Which trips are kept:** guided by Google Maps to the place where you stop, at least 10 km and 8 %
-of battery from Maps' first forecast, no charging on the way. A drive ends after 5 minutes parked,
-when you start charging or when you switch the car off. The longer the better. Heating and air
-conditioning are fine, they are recorded.
-
-**How to share it**
-
-1. Plug in a USB stick and tap *Settings → Google Maps → Copy to USB*. The files go to the
-   `MG4Link-trips` folder of the stick and are then removed from the car.
-2. Attach them in a comment on [issue #14](https://github.com/Skittle6938/MG4Link/issues/14), with:
-
-```text
-MG4 version and battery:
-Mostly motorway, road or town:
-Passengers or heavy load:
-Anything unusual (traffic, wind, rain, long stop):
-```
-
-**What a recording contains:** the battery forecasts Google Maps sent along the way (energy at the
-next stop and at the destination, distances, planned charges), the start and arrival battery %,
-distance, time, speeds, battery power, climate and temperatures, climbs and descents, tyre pressures
-when the car reports them, the MG4 version, firmware, MG4Link version, and the date and hour. It holds
-**no position, route, destination or phone name**. Please don't add your address or number plate to
-your comment.
-
-### Sound
-- Navigation prompts and the assistant get their own channel, so they are heard over the radio or
-  your music.
-- Music plays over Android Auto by default. *Music over Bluetooth* keeps the music on the car's
-  Bluetooth and the rest on Android Auto.
-- *Uncompressed music (PCM)*, off by default: the phone sends music without AAC compression. It uses
-  more Wi-Fi (about 1.5 Mb/s) and may stutter on some phones or cars.
-- *Wi-Fi audio buffer*: shorter makes play and pause quicker, longer gives fewer dropouts.
-
-<p align="center"><img src="docs/screenshots/settings_sound.png" width="800" alt="Settings, Sound tab"></p>
-
-### Speech engine and voice commands for other apps
-- Only some apps drive the phone's assistant by voice (MG4 Dash sending a destination to Google Maps,
-  for example): most drivers need none of this. The settings are in *Settings → Sound → App voice
-  commands*, at the bottom with *Advanced options* ticked. *Off* ignores those commands and hides the
-  voices below; otherwise choose the speech engine in *Voice for app commands*.
-  **Google voice** (Speech Services by Google) is recommended. Use the copy already installed on your
-  head unit or install it through Aptoide or another compatible store. **Pico TTS** is optional.
-  Install it from the same settings screen or download the [standalone APK](https://github.com/Skittle6938/MG4Link/releases/tag/pico-tts-1.0).
-  Pico works for simple commands, but the phone's assistant can mishear destinations (#100).
-- Apps signed like MG4Link (platform key), such as MG4 Dash, can say a sentence to the phone's
-  assistant (Gemini) over Android Auto, for example to start a navigation. MG4Link speaks it
-  into the phone instead of the car's microphone, and nothing is heard in the car. Broadcast
-  `com.allgo.app.androidauto.ASSISTANT_COMMAND` (permission
-  `com.allgo.app.androidauto.permission.ASSISTANT_COMMAND`) with:
-  - `phrase`: the sentence, as is ("Play Michael Jackson on YouTube Music"), or instead
-    `label` (a place) or `lat` and `lon`, said as "Navigate to …";
-  - `lang`: the language of the voice, for example `fr` (the car's language by default; the
-    phone's assistant should be set to the same one);
-  - `speakReply`: `true` to hear the assistant's answer in the car, `false` (default) to drop it.
-
-  An Android Auto session must be running, and Google's voice installed: no other engine is used.
-- The same apps can learn whether an Android Auto session is running (#78): MG4Link broadcasts
-  `com.allgo.app.androidauto.SESSION_STATE` on every change, to holders of
-  `com.allgo.app.androidauto.permission.SESSION_STATE`, with `connected` (boolean) and `transport`
-  (`wireless`, `usb`, or empty). Send `com.allgo.app.androidauto.QUERY_SESSION_STATE` to ask: as an
-  ordered broadcast the answer is in the result extras, otherwise `SESSION_STATE` is sent again.
-  MG4Link holds that permission itself, so a receiver may also demand it from the sender.
-- The same apps can show the Android Auto picture in a tile of their own, a home-screen map
-  for example (#82): bind to the service with action `com.allgo.app.androidauto.PROJECTION_TILE`
-  (permission `com.allgo.app.androidauto.permission.PROJECTION_TILE`) and lend it the Surface of a
-  `SurfaceView`, with its exact size in pixels. With the extra map on and shown in the tile, the
-  phone draws the map at exactly that size and MG4Link copies it pixel for pixel: the app shows
-  the surface as it is, nothing is cut or stretched. A new size takes one reconnection of a few
-  seconds. Otherwise MG4Link shows the main picture there whenever its own projection screen is
-  not in front. The calls are described in `aap/ProjectionTileService.kt`.
-- Any app installed on the head unit can follow the guidance, whatever its signing key: MG4Link
-  broadcasts `com.andrerinas.headunitrevived.NAVIGATION_UPDATE` about every second to the apps that
-  declare `<uses-permission android:name="com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE" />`, with
-  the extras listed in `contract/…/HeadUnitIntent.kt`. `arrival_battery_percent` is the battery left at
-  the next stop as MG4Link estimates it, the extra map's figure, or -1 without one (#92): the
-  consumption model sent to Google Maps at the trip's average speed, so it can differ a little from
-  Maps' own figure.
-
-### Simple screens, in your language
-- A home screen and settings in six tabs (Connection, Display, Sound, Car, Google Maps, About) with large
-  buttons, in the car's language (22 languages).
-- A short **tutorial** at first start shows the gestures and the main features. It can be skipped,
-  and shown again from *Settings → About*.
-- Night mode follows the car's lights and sunset to sunrise, or the sun only.
-- Updates from this repository, from the app (*Settings → About*, betas optional). The update window
-  shows how much data will be downloaded, and advises using a Wi-Fi network or USB if you can.
-  A downloaded update is installed only if it is signed with the same key as the installed app.
-
-<p align="center"><img src="docs/screenshots/settings_display.png" width="800" alt="Settings, Display tab"></p>
-
-### Privacy
-No account, no advertising, no analytics. MG4Link goes online for update checks and for ABRP if
-you turn it on (it sends the car's position and charge). Crash reports stay on the car. Logs can
-be copied to a USB stick from the settings. See [PRIVACY.md](PRIVACY.md) for the details.
-
-## Gestures over Android Auto
-
-| Gesture | What it does |
+| Caratteristica | Stato |
 | --- | --- |
-| One finger from the **left or right** edge, swipe towards the centre | Back to the car's home screen while Android Auto stays connected. A diagonal swipe also works. |
-| Two fingers from the **left** edge, slide right | Menu with **Disconnect** and **Settings** |
-| Two fingers from the **right** edge, slide left | Toggles full screen and the car's top strip. Android Auto reconnects briefly to use the new height. |
-| Two fingers from the **top** edge, slide down | Back to the car's home screen while Android Auto stays connected, when **Car pull-down over Android Auto** is off. In MG4 Dash, the same gesture opens Android Auto again. |
-| One finger from the very **top** edge, slide down | With [MG4 Dash](https://github.com/Skittle6938/MG4Dash) and its shortcuts menu on (full screen): opens MG4 Dash's shortcuts menu over Android Auto. Without MG4 Dash, nothing changes. |
-| Three fingers **down** | Disconnects Android Auto and goes back to MG4Link's home screen |
+| MG4 SWI68 R67 | Collegamento via cavo e dongle confermato su versioni USB precedenti |
+| Android infotainment | Android 9 (API 28) minimo previsto |
+| Altri firmware MG4 | Compatibilità non verificata su tutte le unità |
+| Android Auto wireless nativo | Non supportato deliberatamente |
+| Dongle wireless USB | Supportato se riconosciuto dall'infotainment come dispositivo Android Auto USB |
+| Quadro strumenti avanzato e preriscaldamento | Dipendono dalla versione del veicolo e del firmware |
 
-<p align="center">
-  <img src="docs/screenshots/tutorial_2b.png" width="49%" alt="Two fingers from the left edge open the menu">
-  <img src="docs/screenshots/tutorial_3b.png" width="49%" alt="Two fingers from the right edge switch to full screen">
-</p>
+> [!IMPORTANT]
+> L'APK è destinato all'infotainment, non al telefono. Aggiorna il pacchetto Android Auto/AllGo già presente (`com.allgo.app.androidauto`), non è un'app installata in parallelo. La versione USB.9 è stata compilata e verificata dalla CI, ma la prova fisica di questa specifica build sulla MG4 resta da effettuare.
 
-## Install
+## Installazione e utilizzo
 
-1. Download `MG4Link_<version>.apk` (older releases: `DiAuto-MG4_<version>.apk`) from the [Releases](https://github.com/Skittle6938/MG4Link/releases)
-   page and copy it to a USB stick.
-2. On the car, open the **Files** app. If you have never installed an app on the car:
-   1. Open **Bluetooth Settings** and select the car's name.
-   2. Hold down the **comma** key until the keyboard settings appear.
-   3. Select **Android Keyboard Settings → Languages**.
-   4. Search for **file** with the search box at the top: this opens the **Files** app.
-3. Select the USB stick and install the APK. It installs on top of the car's Android Auto.
-4. Pair your phone with the car over Bluetooth if it is not already, then open MG4Link.
+1. Scaricare l'[APK della versione USB.9](https://github.com/andneg7/MG4Link/releases/download/v2.3.1-usb.9/MG4Link_2.3.1-usb.9.apk) e installarlo sull'infotainment compatibile a veicolo fermo.
+2. Collegare il telefono con un cavo dati alla porta USB anteriore sinistra.
+3. In alternativa, collegare un adattatore USB compatibile e associare il telefono all'adattatore secondo le sue istruzioni.
 
-**Checking a download.** Releases built by the [Release workflow](.github/workflows/release.yml)
-come straight from the tagged source on GitHub's servers and carry a signed build provenance.
-With the [GitHub CLI](https://cli.github.com/):
+Con un dongle, abilitare Bluetooth, Wi-Fi e Android Auto wireless **sul telefono**. Il collegamento tra adattatore e auto rimane USB; non è necessario riattivare il wireless nativo nell'infotainment.
 
-```sh
-gh attestation verify MG4Link_<version>.apk --repo Skittle6938/MG4Link
-```
+### Aggiornamenti OTA
 
-A passing check names the commit the APK was built from. The `.sha256` file next to the APK
-only shows that the download is complete.
+Chi usa già una versione USB con updater attivo può verificare l'aggiornamento dall'app tramite **Aggiornamenti**. Serve una connessione Internet dell'infotainment, non Android Auto wireless.
 
-To test release packaging, run the **Release** workflow manually and download its signed APK
-artifact. Pushing a matching version tag runs the separate publishing job.
+- Il canale OTA consulta esclusivamente le release USB di `andneg7/MG4Link`, non le release wireless di upstream.
+- Il client verifica versione, pacchetto, SHA-256 e certificato prima dell'installazione, che richiede conferma.
+- La vecchia build 2256 richiede un primo aggiornamento manuale a una versione con updater attivo.
 
-**Coming from 2.0.x** (`com.drivehub.diauto.mg4`): install the new APK once by hand. At first start
-it takes over the old settings, then removes the old app.
+### Ripristino dell'Android Auto originale
 
-## Going back to the car's Android Auto
+A veicolo fermo, scollegare il cavo/dongle e utilizzare **Disinstalla aggiornamenti** nelle impostazioni di sistema dell'app Android Auto/AllGo per tornare alla versione originale dell'infotainment.
 
-*Settings → About → Go back to the car's Android Auto (AllGo)*, then restart the screen by holding
-the **Home** button for 20 s. This removes MG4Link and its settings; the original app was never
-deleted and comes back as it was. The same can be done in Android's settings (*Apps → Android Auto →
-Uninstall updates*) or with `adb shell pm uninstall com.allgo.app.androidauto`.
+## Verifiche e sorgenti
 
-## Tips
+- Versione: **2.3.1-usb.9**, versionCode **2276**.
+- Base: [MG4Link 2.3.1 stabile](https://github.com/Skittle6938/MG4Link/releases/tag/v2.3.1).
+- [Build CI completata](https://github.com/andneg7/MG4Link/actions/runs/50914390129): controllo USB-only e localizzazione, test Gradle selezionati, compilazione carRelease, verifica della firma e checksum superati.
+- SHA-256 APK: `7ea960e08a7254aae813a00f5faccb837e2d66e1865961a2b1a411d8cdd3c68b`.
+- [Changelog USB](https://github.com/andneg7/MG4Link/blob/mg4link-usb/CHANGELOG.md) · [Istruzioni di compilazione](https://github.com/andneg7/MG4Link/blob/mg4link-usb/docs/BUILD-USB.md) · [Sorgenti USB-only](https://github.com/andneg7/MG4Link/tree/mg4link-usb).
 
-- **The phone never tries to connect wirelessly** after installing MG4Link (no "Connecting to
-  Android Auto" on the phone, the car keeps waiting): the phone may still remember the car as it was
-  before, without wireless Android Auto. Remove the pairing on both sides (the car in the phone's
-  Bluetooth list, the phone in the car's), then pair again from the car's screen.
-- **Google Assistant / Gemini closes right away** (the listening animation shows, then stops before
-  you speak): unlock the phone and try again. On some phones Gemini cancels at once while the phone
-  is locked, even with *Use Gemini without unlocking* on. Keeping the phone unlocked in the car (for
-  example with Android's *Extend Unlock* / Smart Lock and the car as a trusted Bluetooth device)
-  avoids it.
+I controlli software non sostituiscono le verifiche di funzionamento sull'auto; provare cavo, dongle, fullscreen, audio e mappa Atlas a veicolo fermo.
 
-## Reporting a problem
+## English
 
-Open an [issue](https://github.com/Skittle6938/MG4Link/issues) and add:
-- *Settings → About → Compatibility report*: a short summary of your setup (car firmware, Android,
-  MG4Link settings), with no personal data.
-- The log from *Settings → About → Logs → Export*, taken right after the problem. Logs are on by
-  default (about 0.6 MB per hour of driving, 20 MB at most) and can be switched off in the advanced
-  options.
+**MG4Link USB** is the dedicated USB-only edition of MG4Link for the MG4 head unit. Current release: **[2.3.1-usb.9 (2276)](https://github.com/andneg7/MG4Link/releases/tag/v2.3.1-usb.9)**, based on the upstream 2.3.1 stable release.
 
-<p align="center"><img src="docs/screenshots/settings_about.png" width="800" alt="Settings, About tab"></p>
+- Android Auto via a data cable or compatible USB adapter; no native wireless projection, Bluetooth auto-start, AAP TCP server or Android Auto hotspot.
+- Hands-free Bluetooth, Bluetooth audio and car Wi-Fi internet remain available independently.
+- Fullscreen by default; optional car top bar and live height switching where supported.
+- Atlas Launcher / MG4 Dash extra map integration; compatible instrument-cluster music and navigation displays.
+- Google Maps battery and charging forecasts, charging margins, consumption learning, optional battery preheat on supported cars, ABRP, trip recording and USB backup.
+- Dedicated USB OTA channel with package, version, certificate and SHA-256 validation; confirmation is required.
 
-## Build
+Install the APK on the **head unit**, not the phone. Use the front-left USB data port. With an adapter, enable wireless Android Auto on the phone; the car still receives projection via USB. Restore the stock AllGo application via **Uninstall updates** in system settings.
 
-The car build is signed with the head unit's platform key (`android.uid.system`, needed for the
-car's battery and climate data). The keys are not in this repository: the MG4 firmware trusts
-the public AOSP test platform key, `platform.pk8` and `platform.x509.pem` from
-[build/target/product/security](https://android.googlesource.com/platform/build/+/refs/heads/main/target/product/security/)
-in AOSP. Keep them in `tools/` (ignored by git) or point `MG4_PLATFORM_KEYS_DIR` at them.
+Cable and dongle operation were confirmed on an SWI68 R67 unit with earlier USB builds. USB.9 passed the automated build, selected tests and signing checks; the specific version still needs in-car testing. Other firmware versions and vehicle-dependent features are not universally verified.
 
-```powershell
-$env:MG4_PLATFORM_KEYS_DIR = "C:\path\to\platform-keys"  # platform.pk8 + platform.x509.pem
-powershell -File scripts\build_mg4.ps1
-```
+## Origine e licenze / Credits and licenses
 
-A phone / tablet build, without the car's data: `powershell -File scripts\build_phone.ps1`. In
-Android Studio, open the project and pick **carDebug** or **phoneDebug**.
+Fork indipendente basato su [Skittle6938/MG4Link](https://github.com/Skittle6938/MG4Link), derivato da [DiAuto](https://github.com/shihabal3amri/DiAuto) tramite [merthankaraman/DiAuto-MG4](https://github.com/merthankaraman/DiAuto-MG4).
 
-The Android Auto protocol classes are generated from `app/src/main/proto` at each build; Gradle
-downloads `protoc` itself.
-
-Tests: `gradlew testCarDebugUnitTest :evhardware:testDebugUnitTest`. Besides the usual examples,
-property tests check each past bug's rule on thousands of random inputs (fixed seed, so a failure
-replays).
-
-See [CHANGELOG.md](CHANGELOG.md) for what changed in each version and
-[docs/MG4_TESTING.md](docs/MG4_TESTING.md) for the in-car checklist.
-
-## Appendix: MG4 battery capacities
-
-The most likely values for a new battery, measured from 100 % until the car stops, at the battery
-(without charging losses):
-
-- **51 kWh LFP: about 50 kWh**
-  - Between the 49.5 kWh measured in tests and the 50.8 kWh reported by owners.
-  - From 100 % to 0 % shown: about 49 kWh.
-- **64 kWh NMC: about 62.5 kWh**
-  - Between the official 61.7 kWh and the 63.2 kWh measured by Green NCAP.
-  - From 100 % to 0 % shown: about 61 kWh.
-- **77 kWh NMC: about 74.5 kWh**
-  - The official 74.4 kWh are probably reached or slightly exceeded, as on the 64 kWh.
-  - From 100 % to 0 % shown: about 72.5 kWh.
-
-For range, rely on the "0 % shown" values. These are the ones MG4Link uses by default.
-
-## License
-
-AGPL-3.0, like DiAuto. See [LICENSE](LICENSE) and [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
+Licenze originali invariate: [AGPL-3.0](https://github.com/andneg7/MG4Link/blob/mg4link-usb/LICENSE) e licenza separata per [EVHardware](https://github.com/malys/EVHardware) (PolyForm Noncommercial 1.0.0). Documentazione precedente dell'edizione wireless: [archivio README](https://github.com/andneg7/MG4Link/blob/4df7e46b737a54ad15fb502d14f221f5216314ed/README.md).
