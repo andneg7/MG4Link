@@ -1,35 +1,112 @@
-# MG4Link USB per MG4
+# MG4Link USB — Android Auto per MG4
 
-**2.3.1-usb.9 (2276)** · Variante per l’infotainment, non per il telefono. [English](#english)
+**Variante USB-only per l'infotainment MG4**, derivata da MG4Link 2.3.1 stabile. Progettata per chi preferisce Android Auto via cavo dati o tramite dongle USB, senza attivare la proiezione wireless nativa dell'auto.
 
-## Cosa cambia
+**Ultima versione USB: [2.3.1-usb.9 (2276)](https://github.com/andneg7/MG4Link/releases/tag/v2.3.1-usb.9)** · [Scarica APK](https://github.com/andneg7/MG4Link/releases/download/v2.3.1-usb.9/MG4Link_2.3.1-usb.9.apk) · [SHA-256](https://github.com/andneg7/MG4Link/releases/download/v2.3.1-usb.9/MG4Link_2.3.1-usb.9.apk.sha256) · [English](#english)
 
-- **Android Auto via USB**, con cavo dati oppure con un dongle compatibile. MG4Link non avvia più la proiezione dal Bluetooth dell’auto e non apre il server o l’hotspot per Android Auto wireless.
-- **Schermo intero all’avvio** di Android Auto, senza dover fare il gesto. La modifica si applica alla finestra di proiezione, non al launcher.
-- **Vivavoce Bluetooth e integrazione con Atlas mantenuti.** Il Wi‑Fi dell’auto per Internet resta separato da Android Auto.
-- **Atlas:** in **Google Maps → Mappa aggiuntiva → Dove mostrarla** è disponibile **Altra app** anche senza MG4Dash. Ricollega il cavo o il dongle dopo aver cambiato la destinazione.
-- **OTA separato**: gli aggiornamenti arrivano solo dalle release USB del fork e si installano con conferma. Dalla 2257 puoi aggiornare via OTA; la 2256 richiede un primo aggiornamento manuale perché non ha il client attivo.
+## Caratteristiche
 
-## Base stabile 2.3.1
+### Connessione USB-only
 
-Basata su [MG4Link 2.3.1 stabile](https://github.com/Skittle6938/MG4Link/releases/tag/v2.3.1). Include il ridimensionamento live della proiezione, la chiusura pulita della sessione USB, correzioni di protocollo, quadro strumenti, modalità notte e OTA. Mappa Atlas e richiesta di lasciare una pagina del quadro restano riservate ai client con la stessa firma e permesso PROJECTION_TILE. Nessuna prova fisica sulla MG4 per questa versione.
+- Android Auto tramite cavo dati USB o adattatore wireless compatibile collegato alla porta USB dell'auto.
+- Avvio quando viene rilevato un dispositivo USB compatibile; riconnessione USB dopo la chiusura della sessione precedente, senza fallback wireless.
+- Niente avvio della proiezione tramite Bluetooth dell'auto, server AAP TCP, handshake wireless nativo o hotspot dedicato ad Android Auto.
+- Vivavoce Bluetooth (HFP), gestione audio Bluetooth (A2DP) e accesso Internet tramite Wi-Fi dell'infotainment mantenuti separati dalla proiezione.
+- La versione USB.9 migliora la procedura di chiusura del collegamento e impedisce i tentativi di riconnessione USB durante lo spegnimento o il riavvio OTA.
 
-## Come provarlo
+### Schermo e integrazione con l'auto
 
-Usa l’APK per l’infotainment e collega il telefono con un **cavo dati alla porta anteriore sinistra**. L’APK aggiorna il pacchetto Android Auto/AllGo già presente: non si installa accanto. Per tornare ad AllGo di serie, usa **Disinstalla aggiornamenti** nelle impostazioni di sistema dell’app.
+- Android Auto a schermo intero all'avvio come impostazione predefinita, con possibilità di mantenere la barra superiore del veicolo.
+- Gesto a due dita per alternare le modalità; ridimensionamento in tempo reale quando la risoluzione negoziata lo consente, altrimenti riconnessione USB.
+- La modalità fullscreen riguarda solo la finestra Android Auto, non modifica globalmente il launcher.
+- Visualizzazione musicale sul quadro strumenti compatibile: copertina, album, artista, titolo scorrevole e stato di pausa.
+- Mappa aggiuntiva e navigazione avanzata sul quadro compatibile; le due modalità di navigazione del quadro sono alternative.
+- Modalità giorno/notte, sincronizzata con MG4 Dash quando disponibile e configurata.
 
-**Con un dongle** come smartBox, il telefono si collega in wireless al dongle e il dongle si collega via USB all’auto. Lascia attivi Bluetooth e Wi‑Fi e consenti Android Auto wireless **sul telefono**. Non occorre riattivare il wireless in MG4Link.
+### Google Maps, batteria e ricarica
 
-USB e dongle confermati sulla MG4 **SWI68 R67** usata per la prova. Per le versioni precedenti, build e firma verificate offline per **Android 9**; il fullscreen non è stato verificato separatamente sull’auto. [Istruzioni di compilazione, riferimenti al codice e SHA‑256 dell’APK](docs/BUILD-USB.md).
+- Integrazione dei dati del veicolo con Google Maps: stato di carica, autonomia e previsioni della batteria all'arrivo e alle soste di ricarica.
+- Margini di carica configurabili per destinazione e soste; impostazioni per telefono.
+- Apprendimento dei consumi sui viaggi guidati, separato tra Google Maps e altre app di navigazione.
+- Supporto al True SOC di MG4 Dash quando attivo.
+- Preriscaldamento batteria prima della ricarica, ove supportato dal veicolo e dal firmware e previa attivazione dell'opzione.
+- Integrazione facoltativa ABRP e registrazione dei viaggi quando abilitate.
+- Esportazione dei viaggi su USB e backup/ripristino di impostazioni, profili e dati appresi. Il backup può contenere dati dei telefoni e il token ABRP: conservarlo privatamente.
+
+### Integrazione con Atlas Launcher e MG4 Dash
+
+MG4Link USB può fornire una seconda superficie cartografica a un'app compatibile.
+
+Per **Atlas Launcher** (`com.mg4.launcher`):
+
+1. Aprire **MG4Link → Google Maps → Mappa aggiuntiva → Dove mostrarla**.
+2. Scegliere **Altra app** (disponibile anche senza MG4 Dash installato).
+3. Ricollegare il cavo o il dongle per rinegoziare la superficie.
+4. Selezionare **Mappa** nel riquadro di navigazione di Atlas.
+
+La mappa aggiuntiva sul quadro e quella nell'app sono destinazioni alternative. L'accesso alla superficie e alle richieste di cessione del quadro richiede un client compatibile con la stessa firma e il permesso `PROJECTION_TILE`.
+
+## Compatibilità
+
+| Caratteristica | Stato |
+| --- | --- |
+| MG4 SWI68 R67 | Collegamento via cavo e dongle confermato su versioni USB precedenti |
+| Android infotainment | Android 9 (API 28) minimo previsto |
+| Altri firmware MG4 | Compatibilità non verificata su tutte le unità |
+| Android Auto wireless nativo | Non supportato deliberatamente |
+| Dongle wireless USB | Supportato se riconosciuto dall'infotainment come dispositivo Android Auto USB |
+| Quadro strumenti avanzato e preriscaldamento | Dipendono dalla versione del veicolo e del firmware |
+
+> [!IMPORTANT]
+> L'APK è destinato all'infotainment, non al telefono. Aggiorna il pacchetto Android Auto/AllGo già presente (`com.allgo.app.androidauto`), non è un'app installata in parallelo. La versione USB.9 è stata compilata e verificata dalla CI, ma la prova fisica di questa specifica build sulla MG4 resta da effettuare.
+
+## Installazione e utilizzo
+
+1. Scaricare l'[APK della versione USB.9](https://github.com/andneg7/MG4Link/releases/download/v2.3.1-usb.9/MG4Link_2.3.1-usb.9.apk) e installarlo sull'infotainment compatibile a veicolo fermo.
+2. Collegare il telefono con un cavo dati alla porta USB anteriore sinistra.
+3. In alternativa, collegare un adattatore USB compatibile e associare il telefono all'adattatore secondo le sue istruzioni.
+
+Con un dongle, abilitare Bluetooth, Wi-Fi e Android Auto wireless **sul telefono**. Il collegamento tra adattatore e auto rimane USB; non è necessario riattivare il wireless nativo nell'infotainment.
+
+### Aggiornamenti OTA
+
+Chi usa già una versione USB con updater attivo può verificare l'aggiornamento dall'app tramite **Aggiornamenti**. Serve una connessione Internet dell'infotainment, non Android Auto wireless.
+
+- Il canale OTA consulta esclusivamente le release USB di `andneg7/MG4Link`, non le release wireless di upstream.
+- Il client verifica versione, pacchetto, SHA-256 e certificato prima dell'installazione, che richiede conferma.
+- La vecchia build 2256 richiede un primo aggiornamento manuale a una versione con updater attivo.
+
+### Ripristino dell'Android Auto originale
+
+A veicolo fermo, scollegare il cavo/dongle e utilizzare **Disinstalla aggiornamenti** nelle impostazioni di sistema dell'app Android Auto/AllGo per tornare alla versione originale dell'infotainment.
+
+## Verifiche e sorgenti
+
+- Versione: **2.3.1-usb.9**, versionCode **2276**.
+- Base: [MG4Link 2.3.1 stabile](https://github.com/Skittle6938/MG4Link/releases/tag/v2.3.1).
+- [Build CI completata](https://github.com/andneg7/MG4Link/actions/runs/50914390129): controllo USB-only e localizzazione, test Gradle selezionati, compilazione carRelease, verifica della firma e checksum superati.
+- SHA-256 APK: `7ea960e08a7254aae813a00f5faccb837e2d66e1865961a2b1a411d8cdd3c68b`.
+- [Changelog USB](https://github.com/andneg7/MG4Link/blob/mg4link-usb/CHANGELOG.md) · [Istruzioni di compilazione](https://github.com/andneg7/MG4Link/blob/mg4link-usb/docs/BUILD-USB.md) · [Sorgenti USB-only](https://github.com/andneg7/MG4Link/tree/mg4link-usb).
+
+I controlli software non sostituiscono le verifiche di funzionamento sull'auto; provare cavo, dongle, fullscreen, audio e mappa Atlas a veicolo fermo.
 
 ## English
 
-**MG4Link USB 2.3.1-usb.9 (2276)** runs on the MG4 head unit. It starts Android Auto in fullscreen and accepts projection over USB only. Hands-free Bluetooth remains available. Select **Google Maps → Extra map → Show the extra map → Other app** for the Atlas navigation tile. Updates come only from the fork’s USB release channel and require confirmation. 2257 can update over the air; 2256 needs one manual update to enable the updater.
+**MG4Link USB** is the dedicated USB-only edition of MG4Link for the MG4 head unit. Current release: **[2.3.1-usb.9 (2276)](https://github.com/andneg7/MG4Link/releases/tag/v2.3.1-usb.9)**, based on the upstream 2.3.1 stable release.
 
-Use a data cable on the **front-left USB port**, or a compatible USB adapter. With an adapter, enable wireless Android Auto on the **phone**: the adapter still presents a wired USB connection to the head unit. The APK replaces the installed Android Auto/AllGo update rather than installing alongside it. Use **Uninstall updates** in system settings to restore the stock app.
+- Android Auto via a data cable or compatible USB adapter; no native wireless projection, Bluetooth auto-start, AAP TCP server or Android Auto hotspot.
+- Hands-free Bluetooth, Bluetooth audio and car Wi-Fi internet remain available independently.
+- Fullscreen by default; optional car top bar and live height switching where supported.
+- Atlas Launcher / MG4 Dash extra map integration; compatible instrument-cluster music and navigation displays.
+- Google Maps battery and charging forecasts, charging margins, consumption learning, optional battery preheat on supported cars, ABRP, trip recording and USB backup.
+- Dedicated USB OTA channel with package, version, certificate and SHA-256 validation; confirmation is required.
 
-Cable and adapter operation were reported working on one SWI68 R67 unit. Earlier release builds and signing certificates were verified offline for Android 9; fullscreen appearance was not separately verified in the car. [Build instructions and verification notes](docs/BUILD-USB.md).
+Install the APK on the **head unit**, not the phone. Use the front-left USB data port. With an adapter, enable wireless Android Auto on the phone; the car still receives projection via USB. Restore the stock AllGo application via **Uninstall updates** in system settings.
+
+Cable and dongle operation were confirmed on an SWI68 R67 unit with earlier USB builds. USB.9 passed the automated build, selected tests and signing checks; the specific version still needs in-car testing. Other firmware versions and vehicle-dependent features are not universally verified.
 
 ## Origine e licenze / Credits and licenses
 
-Questa variante deriva da [Skittle6938/MG4Link](https://github.com/Skittle6938/MG4Link) e [DiAuto](https://github.com/shihabal3amri/DiAuto). Le licenze originali restano invariate: [AGPL-3.0](LICENSE) e licenza separata per [EVHardware](https://github.com/malys/EVHardware) (PolyForm Noncommercial 1.0.0). La [documentazione originale del fork](https://github.com/andneg7/MG4Link/blob/main/README.md) descrive l’edizione wireless.
+Fork indipendente basato su [Skittle6938/MG4Link](https://github.com/Skittle6938/MG4Link), derivato da [DiAuto](https://github.com/shihabal3amri/DiAuto) tramite [merthankaraman/DiAuto-MG4](https://github.com/merthankaraman/DiAuto-MG4).
+
+Licenze originali invariate: [AGPL-3.0](https://github.com/andneg7/MG4Link/blob/mg4link-usb/LICENSE) e licenza separata per [EVHardware](https://github.com/malys/EVHardware) (PolyForm Noncommercial 1.0.0). Documentazione precedente dell'edizione wireless: [archivio README](https://github.com/andneg7/MG4Link/blob/4df7e46b737a54ad15fb502d14f221f5216314ed/README.md).
